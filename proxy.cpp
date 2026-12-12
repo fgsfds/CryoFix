@@ -101,7 +101,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.2.0 x86");
+    record("CryoFix 0.3.0 x86");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && !strcmp(hash, steam);
     record(*hash ? hash : "SHA-256 unavailable");

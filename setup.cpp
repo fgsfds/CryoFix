@@ -8,8 +8,9 @@ struct Config {
     const wchar_t* path;
     const wchar_t* backup;
     const wchar_t* temp;
-    char source[65536]{}, output[66000]{};
+    char source[131072]{}, output[132096]{};
     DWORD length = 0;
+    const char* expected = nullptr;
 
     bool read(const wchar_t* file) {
         HANDLE h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -86,7 +87,11 @@ static bool gameClosed() {
 
 static int fail(const char* why) { fprintf(stderr, "%s\n", why); return 1; }
 
+#include "widescreen.h"
+#include "transaction.h"
+
 static int run(const char* action) {
+    Layout layout{};
     bool restore = !strcmp(action, "--restore");
     bool safe = !strcmp(action, "--safe");
     bool preview = !strcmp(action, "--preview");
@@ -139,37 +144,43 @@ static int run(const char* action) {
         snprintf(height, sizeof height, "%d", y);
         snprintf(aspect, sizeof aspect, "%.6f", double(x) / y);
         Setting cfg[] = {{"@v.sx", width, 0}, {"@v.sy", height, 0}, {"@r.aspectratio", aspect, 0}};
-        Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}};
-        if (!video.edit(cfg, 3) || !init.edit(script, 2)) return fail("Missing or duplicate display setting. No files changed.");
+        layout.w = x;
+        layout.h = y;
+        layout.aspect = double(x)/y;
+        auto option = [](const wchar_t* key, int def) {
+            return int(GetPrivateProfileIntW(L"Widescreen", key, def, L".\\CryoFix.ini"));
+        };
+        int base = option(L"BaseFOV", 80);
+        if (safe || base < 50 || base > 110) base = 80;
+        double factor = !safe && layout.aspect > 4.0/3 ? layout.aspect * 0.75 : 1;
+        layout.camera = horizontal(base, option(L"HorPlus", 1) ? factor : 1);
+        layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
+        layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
+        layout.movies = option(L"FitMovies", 1) != 0;
+        char fov[24], view[24];
+        snprintf(fov, sizeof fov, "%.5f", layout.camera);
+        snprintf(view, sizeof view, "%.5f", horizontal(54, layout.weaponScale));
+        printf("Camera %s degrees, UI width %.2f%%\n", fov, layout.ui*100);
+        Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fov", fov, 0}, {"r.fovweapon", view, 0}};
+        if (!video.edit(cfg, 3) || !init.edit(script, 4)) return fail("Missing or duplicate display setting. No files changed.");
         printf("Primary %lux%lu at %lu Hz. Requested %dx%d, aspect %s, %s, logos %s.\n",
                w, h, desktop.dmDisplayFrequency, x, y, aspect, windowed ? "borderless" : "exclusive", skip ? "off" : "on");
-        if (preview) return 0;
-        bool a = GetFileAttributesW(video.backup) != INVALID_FILE_ATTRIBUTES;
-        bool b = GetFileAttributesW(init.backup) != INVALID_FILE_ATTRIBUTES;
-        if (a != b) return fail("Incomplete backup pair. Check the .CryoFix.bak files.");
-        if (!a) {
-            if (!CopyFileW(video.path, video.backup, TRUE)) return fail("Cannot back up config.cfg.");
-            if (!CopyFileW(init.path, init.backup, TRUE)) {
-                DeleteFileW(video.backup);
-                return fail("Cannot back up init.cfg.");
-            }
+    }
+    for (int i = 0; i < Count; ++i) {
+        if (!prepare(Script(i), layout, restore, safe)) {
+            fprintf(stderr, "Unrecognized, changed or unreadable script: %ls\n", scripts[i].path);
+            return 1;
         }
     }
-    if (!video.read(video.path) || !video.stage(video.output, video.length)) return fail("Cannot stage config.cfg.");
-    if (!init.stage(init.output, init.length)) { DeleteFileW(video.temp); return fail("Cannot stage init.cfg."); }
-    if (!video.replace()) { DeleteFileW(init.temp); return fail("Cannot replace config.cfg."); }
-    if (!init.replace()) {
-        if (!video.stage(video.source, DWORD(strlen(video.source))) || !video.replace())
-            return fail("Rollback failed. Restore both .CryoFix.bak files manually.");
-        return fail("Cannot replace init.cfg. Rolled back config.cfg.");
-    }
+    if (preview) return 0;
+    if (commitFiles(restore)) return 1;
     puts(restore ? "Original files restored. Backups retained." : "Settings applied. Launch through Steam.");
     return 0;
 }
 
 int main(int argc, char** argv) {
     if (argc > 1) return run(argv[1]);
-    puts("CryoFix 0.2.0\n1  Apply INI and play via Steam\n2  Apply INI only\n3  Safe display (800x600 window)\n4  Restore both original files (discards later settings)\nOther key exits");
+    puts("CryoFix 0.3.0\n1  Apply INI and play via Steam\n2  Apply INI only\n3  Safe display (800x600 window)\n4  Restore original files (discards later settings)\nOther key exits");
     int choice = getchar();
     if (choice < '1' || choice > '4') return 0;
     int rc = run(choice == '4' ? "--restore" : choice == '3' ? "--safe" : "--apply");

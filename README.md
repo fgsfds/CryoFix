@@ -1,4 +1,4 @@
-# CryoFix 0.2.0
+# CryoFix 0.3.0
 
 Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy logs the resulting game window and collects crash diagnostics.
 
@@ -6,7 +6,7 @@ Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The di
 
 1. Close Cryostasis. Extract the release beside the installed Cryostasis.exe. Keep any third-party dinput8.dll in place and omit the CryoFix DLL if there is a conflict. Save any previous CryoFix.ini before upgrading.
 2. Run **CryoFixDisplay.exe** and enter **1** to apply the defaults and [start through Steam](steam://rungameid/7850). Option 2 applies settings without launching. The tool checks the executable SHA-256 before making edits.
-3. On subsequent launches, use Steam normally. Run the utility again after changing displays, editing the INI or changing video options in game. The original menu can overwrite custom aspect ratios.
+3. On subsequent launches, use Steam normally. Run the utility again after changing displays, editing the INI or changing video options in game. The video menu displays the configured aspect ratio. Use CryoFixDisplay to change the ratio and resolution together.
 
 ## Display options
 
@@ -16,13 +16,31 @@ Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The di
 | Borderless | 1 | Use the game's borderless window at the desktop refresh rate. A smaller size opens at the top left. Set 0 for exclusive fullscreen. |
 | SkipLogos | 1 | Skip startup logos. Set 0 to show them. |
 
-The tool writes width, height and the computed ratio to `config.cfg`, plus window and logo flags to `Data\Scripts\init.cfg`. Invalid sizes, sizes below 800x600 or larger than the desktop, and exclusive modes absent from Windows' list fall back to the desktop size. No system refresh rate change is requested. Shader Model 4 may ignore windowed mode. The tool preserves shader and physics settings. Camera FOV, HUD scaling and high-frame-rate gameplay fixes are outside this release.
+The tool writes width, height and the computed ratio to `config.cfg`, plus window and logo flags to `Data\Scripts\init.cfg`. Invalid sizes, sizes below 800x600 or larger than the desktop, and exclusive modes absent from Windows' list fall back to the desktop size. No system refresh rate change is requested. Shader Model 4 may ignore windowed mode. The tool preserves shader and physics settings. High-frame-rate gameplay behavior is unchanged.
+
+## Widescreen options
+
+These settings use the [Widescreen] section of CryoFix.ini. Run CryoFixDisplay again after changes.
+
+| Key | Default | Behavior |
+|---|---|---|
+| BaseFOV | 80 | Horizontal camera angle at 4:3 in whole degrees from 50 to 110. |
+| HorPlus | 1 | Preserve vertical framing above 4:3. Set 0 for a fixed horizontal angle. |
+| ScaleViewmodel | 1 | Adapt each first-person model and 3D gauge from its authored angle. |
+| FixUI | 1 | Center the 4:3 notebook, adjust labels, event messages, interaction art and pointer coordinates. Set 0 to use stock UI coordinates. |
+| FitMovies | 1 | Fit scripted 16:9 video rectangles and skip negative letterbox bars on wide screens. |
+
+For an 80-degree baseline, the tool computes 96.42 degrees at 16:9 and 112.33 at 64:27. It updates the default camera and scripted resets after movies and in two late levels. Authored cutscene cameras, zoom effects and values embedded in existing saves may differ.
+
+This is a preview for the matching English Steam installation. Alongside the two configuration files, the utility checks twelve original scripts by SHA-256 and generates edits locally. They cover the menu, GUI, first-person model definitions, movie transitions, BIOS90 and BIOS91. Unrecognized scripts and hand-edited generated files stop the operation before replacement. Keep other script mods separate. A failed replacement triggers rollback. If rollback itself fails, use the adjacent backups.
+
+The main menu was visually checked in ultrawide windows. The camera and movie calculations were checked on file copies. Gameplay framing, every menu hit target, HUD elements and individual cinematics still need playtesting.
 
 ## Recovery and removal
 
 - Option 3 requests 800x600 windowed with logos off. Then launch from Steam.
-- Option 4 replaces both configuration files with their first pre-apply copies. **This discards later settings changes, including controls and audio.** Save newer files first if needed. The two originals are retained beside their respective files with the suffix `.CryoFix.bak`. Keep the backups together. To reset the baseline, move both backups elsewhere before applying again.
-- To uninstall, restore first if desired, then remove the CryoFix files you installed. The game executable and saves are never patched.
+- Option 4 restores the original scripts and both configuration files. **This discards later settings changes, including controls and audio.** Save newer files first if needed. The originals are retained beside their respective files with the suffix `.CryoFix.bak`. Keep the backups together. To reset the baseline, move all backups elsewhere before applying again.
+- To uninstall, restore with option 4 first, then remove the CryoFix files you installed. The game executable and saves are never patched.
 - Command-line options are `--preview` (read only), `--apply`, `--safe` and `--restore`. These commands do not launch the game. Run `./Check-CryoFix.ps1` in PowerShell from the game folder for dependency checks.
 
 ## Diagnostics
