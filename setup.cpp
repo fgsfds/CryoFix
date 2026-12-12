@@ -95,8 +95,9 @@ static int run(const char* action) {
     bool restore = !strcmp(action, "--restore");
     bool safe = !strcmp(action, "--safe");
     bool preview = !strcmp(action, "--preview");
-    if (!restore && !safe && !preview && strcmp(action, "--apply"))
-        return fail("Use --preview, --apply, --safe or --restore.");
+    bool recovery = !strcmp(action, "--low-memory");
+    if (!restore && !safe && !preview && !recovery && strcmp(action, "--apply"))
+        return fail("Use --preview, --apply, --safe, --restore or --low-memory.");
     wchar_t path[MAX_PATH];
     DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
     if (!n || n >= MAX_PATH || !wcsrchr(path, L'\\')) return fail("Setup path unavailable.");
@@ -104,8 +105,11 @@ static int run(const char* action) {
     if (!SetCurrentDirectoryW(path)) return fail("Cannot open the setup directory.");
     if (!preview && !gameClosed()) return fail("Close Cryostasis first.");
     char hash[65]{};
-    if (!restore && (!fingerprint(L"Cryostasis.exe", hash) || strcmp(hash, steam)))
+    if (!restore && (!fingerprint(L"Cryostasis.exe", hash) || !supported(hash)))
         return fail("Place setup beside the supported Steam Cryostasis.exe.");
+    if (!restore && !strcmp(hash, steamLaa))
+        return fail("Steam rejected this LAA-modified build (3:0000065432). Restore the original executable.");
+    if (!restore) puts("Stock Steam executable. Large Address Aware disabled.");
     if (restore) {
         if (!video.read(video.backup) || !init.read(init.backup)) return fail("Both original backups are required.");
         video.length = DWORD(strlen(video.source));
@@ -143,7 +147,19 @@ static int run(const char* action) {
         snprintf(width, sizeof width, "%d", x);
         snprintf(height, sizeof height, "%d", y);
         snprintf(aspect, sizeof aspect, "%.6f", double(x) / y);
-        Setting cfg[] = {{"@v.sx", width, 0}, {"@v.sy", height, 0}, {"@r.aspectratio", aspect, 0}};
+        int physics = int(GetPrivateProfileIntW(L"Compatibility", L"PhysXMode", 0, L".\\CryoFix.ini"));
+        if (physics < 0 || physics > 3) return fail("PhysXMode must be 0 through 3.");
+        if (safe) physics = 0;
+        if (recovery) physics = 2;
+        Setting cfg[] = {{"@v.sx", width, 0}, {"@v.sy", height, 0}, {"@r.aspectratio", aspect, 0},
+                         {"@p.hardware", physics == 3 ? "1" : "0", 0},
+                         {"@p.fluids", physics == 2 ? "0" : "1", 0},
+                         {"@r.diffusemap", "2", 0}, {"@r.normalmap", "2", 0},
+                         {"@r.specularmap", "2", 0}, {"@r.antialiasing", "0", 0},
+                         {"@r.waterreflection", "0", 0}};
+        if (recovery) puts("Low texture quality, anti-aliasing and water reflections off.");
+        const char* modes[] = {"unchanged", "CPU, keep fluids", "CPU, fluids off", "hardware and fluids requested"};
+        printf("PhysX: %s\n", modes[physics]);
         layout.w = x;
         layout.h = y;
         layout.aspect = double(x)/y;
@@ -162,7 +178,9 @@ static int run(const char* action) {
         snprintf(view, sizeof view, "%.5f", horizontal(54, layout.weaponScale));
         printf("Camera %s degrees, UI width %.2f%%\n", fov, layout.ui*100);
         Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fov", fov, 0}, {"r.fovweapon", view, 0}};
-        if (!video.edit(cfg, 3) || !init.edit(script, 4)) return fail("Missing or duplicate display setting. No files changed.");
+        int settings = recovery ? int(sizeof cfg / sizeof *cfg) : 3 + (physics != 0) + (physics >= 2);
+        if (!video.edit(cfg, settings) || !init.edit(script, 4))
+            return fail("Missing or duplicate setting. No files changed.");
         printf("Primary %lux%lu at %lu Hz. Requested %dx%d, aspect %s, %s, logos %s.\n",
                w, h, desktop.dmDisplayFrequency, x, y, aspect, windowed ? "borderless" : "exclusive", skip ? "off" : "on");
     }
@@ -180,10 +198,11 @@ static int run(const char* action) {
 
 int main(int argc, char** argv) {
     if (argc > 1) return run(argv[1]);
-    puts("CryoFix 0.3.0\n1  Apply INI and play via Steam\n2  Apply INI only\n3  Safe display (800x600 window)\n4  Restore original files (discards later settings)\nOther key exits");
+    puts("CryoFix 0.4.0\n1  Apply INI and play via Steam\n2  Apply INI only\n3  Safe display (800x600 window)\n4  Restore scripts and settings (discards later settings)\n5  Apply low-memory profile (low textures, CPU physics, no fluids)\nOther key exits");
     int choice = getchar();
-    if (choice < '1' || choice > '4') return 0;
-    int rc = run(choice == '4' ? "--restore" : choice == '3' ? "--safe" : "--apply");
+    if (choice < '1' || choice > '5') return 0;
+    const char* actions[] = {"--apply", "--apply", "--safe", "--restore", "--low-memory"};
+    int rc = run(actions[choice - '1']);
     if (!rc && choice == '1') {
         if (INT_PTR(ShellExecuteW(nullptr, L"open", L"steam://rungameid/7850", nullptr, nullptr, SW_SHOWNORMAL)) > 32) return 0;
         rc = fail("Steam could not be opened.");

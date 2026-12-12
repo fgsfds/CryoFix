@@ -6,6 +6,8 @@ $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "SHA256 $hash"
 if ($hash -eq '91f52120b53cfa789d63b26ed68cd2dbf3f8ac8ad825f4ddf7d730efa8779b43') {
     'Steam build recognized'
+} elseif ($hash -eq '0d0bff0be350dfb47f233d63d2271bc0fcc33d3107bf94df86c90a8b6cd29337') {
+    Write-Warning 'Steam rejected this LAA-modified build with application load error 3:0000065432. Restore the original executable.'
 } else { Write-Warning 'Unknown executable. Diagnostics only.' }
 $image = [IO.File]::ReadAllBytes($exe)
 $pe = [BitConverter]::ToInt32($image, 60)

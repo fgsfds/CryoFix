@@ -5,6 +5,10 @@
 #include <string.h>
 
 constexpr char steam[] = "91f52120b53cfa789d63b26ed68cd2dbf3f8ac8ad825f4ddf7d730efa8779b43";
+constexpr char steamLaa[] = "0d0bff0be350dfb47f233d63d2271bc0fcc33d3107bf94df86c90a8b6cd29337";
+inline bool supported(const char* hash) {
+    return !strcmp(hash, steam) || !strcmp(hash, steamLaa);
+}
 
 inline bool fingerprint(const wchar_t* path, char (&out)[65]) {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,

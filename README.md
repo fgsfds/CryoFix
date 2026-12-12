@@ -1,4 +1,4 @@
-# CryoFix 0.3.0
+# CryoFix 0.4.0
 
 Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy logs the resulting game window and collects crash diagnostics.
 
@@ -7,6 +7,23 @@ Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The di
 1. Close Cryostasis. Extract the release beside the installed Cryostasis.exe. Keep any third-party dinput8.dll in place and omit the CryoFix DLL if there is a conflict. Save any previous CryoFix.ini before upgrading.
 2. Run **CryoFixDisplay.exe** and enter **1** to apply the defaults and [start through Steam](steam://rungameid/7850). Option 2 applies settings without launching. The tool checks the executable SHA-256 before making edits.
 3. On subsequent launches, use Steam normally. Run the utility again after changing displays, editing the INI or changing video options in game. The video menu displays the configured aspect ratio. Use CryoFixDisplay to change the ratio and resolution together.
+
+## Memory and PhysX compatibility
+
+The supported Steam executable has about 2 GiB of virtual address space. Enabling Large Address Aware on this exact build caused Steam application load error 3:0000065432 before DirectInput initialized. Restoring the stock executable fixed startup. CryoFix detects this modified build and leaves the executable untouched.
+
+Option 5 (--low-memory) applies the display and widescreen settings plus low diffuse, normal and specular texture quality, disables anti-aliasing and water reflections, requests CPU physics and disables fluids. Use it to troubleshoot texture allocation or fluid failures. It trades visual detail for lower resource demands and does not repair leaks. These changes persist. Option 4 restores the original settings, after which you can reapply the normal profile.
+
+Set PhysXMode under [Compatibility] in CryoFix.ini, then apply with option 1 or 2. These are game configuration workarounds. The legacy PhysX runtime must still be installed.
+
+| Mode | Behavior |
+|---|---|
+| 0 | Preserve current values. This is the default and does not undo an earlier profile. |
+| 1 | Request CPU physics and leave the current fluid setting alone. |
+| 2 | Request CPU physics and disable fluids. Try this for fluid creation failures. Some effects will be absent. |
+| 3 | Request hardware physics and enable fluids. Actual acceleration depends on runtime and driver support. |
+
+All profiles leave cloth and shader model alone. In-game options can change the values. Mode 2 has not been validated through the affected chapters.
 
 ## Display options
 
@@ -40,12 +57,14 @@ The main menu was visually checked in ultrawide windows. The camera and movie ca
 
 - Option 3 requests 800x600 windowed with logos off. Then launch from Steam.
 - Option 4 restores the original scripts and both configuration files. **This discards later settings changes, including controls and audio.** Save newer files first if needed. The originals are retained beside their respective files with the suffix `.CryoFix.bak`. Keep the backups together. To reset the baseline, move all backups elsewhere before applying again.
-- To uninstall, restore with option 4 first, then remove the CryoFix files you installed. The game executable and saves are never patched.
+- To uninstall, restore with option 4, then remove the CryoFix files you installed. Saves are never patched.
 - Command-line options are `--preview` (read only), `--apply`, `--safe` and `--restore`. These commands do not launch the game. Run `./Check-CryoFix.ps1` in PowerShell from the game folder for dependency checks.
 
 ## Diagnostics
 
 In the INI, set EnableLogging or EnableCrashDumps to 0 to disable that feature. Both default to 1. Restart after changes. Unknown executable hashes receive diagnostics only.
+
+The proxy reports free and total process virtual address space and the largest free region at startup. MemoryInterval sets the sampling period in seconds from 5 through 3600. Zero disables periodic samples. This measures virtual memory, not GPU memory. Logs stay in the game directory and append between runs. Remove old logs when the game is closed if necessary.
 
 The checker tests file presence in the game, Windows x86 system and local PATH directories. It does not load libraries or validate PhysX compatibility. It also reports the Large Address Aware flag and warns about mismatched display settings.
 

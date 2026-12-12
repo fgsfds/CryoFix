@@ -10,6 +10,7 @@ bool logging;
 decltype(&MiniDumpWriteDump) writeDump;
 LPTOP_LEVEL_EXCEPTION_FILTER previous;
 LONG dumping;
+DWORD memoryInterval;
 
 void record(const char* message) {
     if (!logging) return;
@@ -28,8 +29,34 @@ void record(const char* message) {
     CloseHandle(file);
 }
 
+void logMemory(bool scan) {
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof status;
+    if (!GlobalMemoryStatusEx(&status)) return;
+    constexpr ULONGLONG mib = 1024 * 1024;
+    char line[192];
+    snprintf(line, sizeof line, "Virtual address space: %llu MiB free of %llu MiB",
+             status.ullAvailVirtual / mib, status.ullTotalVirtual / mib);
+    if (scan) {
+        // Use a wider cursor to stop at the 4 GiB boundary without wrapping.
+        ULONGLONG cursor = 0;
+        SIZE_T largest = 0;
+        MEMORY_BASIC_INFORMATION region{};
+        while (cursor < (1ull << 32) &&
+               VirtualQuery(reinterpret_cast<void*>(uintptr_t(cursor)), &region, sizeof region)) {
+            if (!region.RegionSize) break;
+            if (region.State == MEM_FREE && region.RegionSize > largest) largest = region.RegionSize;
+            cursor += region.RegionSize;
+        }
+        size_t n = strlen(line);
+        snprintf(line + n, sizeof line - n, ", largest free region %llu MiB", largest / mib);
+    }
+    record(line);
+}
+
 LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
     if (InterlockedExchange(&dumping, 1)) return EXCEPTION_CONTINUE_SEARCH;
+    if (logging) logMemory(false);
     wchar_t path[MAX_PATH];
     swprintf(path, MAX_PATH, L"%lsCryoFix-%lu-%llu.dmp", folder, GetCurrentProcessId(), GetTickCount64());
     HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -81,6 +108,12 @@ DWORD WINAPI inspectDisplay(void*) {
              outer.left, outer.top, mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency,
              (unsigned long)GetWindowLongW(hwnd, GWL_STYLE));
     record(message);
+    record(GetModuleHandleW(L"PhysXLoader.dll") ? "PhysXLoader loaded" : "PhysXLoader not detected");
+    logMemory(true);
+    while (memoryInterval && IsWindow(hwnd)) {
+        Sleep(memoryInterval);
+        if (IsWindow(hwnd)) logMemory(true);
+    }
     return 0;
 }
 
@@ -101,12 +134,15 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.3.0 x86");
+    record("CryoFix 0.4.0 x86");
     char hash[65]{};
-    bool known = fingerprint(exe, hash) && !strcmp(hash, steam);
+    bool known = fingerprint(exe, hash) && supported(hash);
     record(*hash ? hash : "SHA-256 unavailable");
     record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
     if (known && logging) {
+        record(!strcmp(hash, steamLaa) ? "Large Address Aware enabled" : "Large Address Aware disabled");
+        DWORD seconds = GetPrivateProfileIntW(L"Diagnostics", L"MemoryInterval", 30, ini);
+        memoryInterval = seconds >= 5 && seconds <= 3600 ? seconds * 1000 : 0;
         HANDLE worker = CreateThread(nullptr, 0, inspectDisplay, nullptr, 0, nullptr);
         if (worker) CloseHandle(worker);
     }

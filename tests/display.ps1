@@ -10,9 +10,14 @@ function Invoke-DisplayTest([string]$Action, [bool]$ExpectSuccess = $true) {
     if (($LASTEXITCODE -eq 0) -ne $ExpectSuccess) { throw "Unexpected status for $Action" }
 }
 $scripts = @('Data\Scripts\game\movie_proc.s','Data\Areas\BIOS91\Scripts\startup.cfg','Data\Areas\BIOS90\Scripts\scene90_2.cfg','Data\Scripts\description\weapon.cfg','Data\Scripts\menu\menu.s','Data\Scripts\menu\menu_options.s','Data\Scripts\menu\menu_gui.s','Data\Scripts\menu\menu_saveload.s','Data\Scripts\menu\menu_credits.s','Data\Scripts\gui\gui.cfg','Data\Scripts\gui\showevent.cfg','Data\Scripts\gui\video.cfg')
+function Get-OriginalFile([string]$File) {
+    $path = Join-Path $GameDir $File
+    if (Test-Path -LiteralPath "$path.CryoFix.bak") { return "$path.CryoFix.bak" }
+    return $path
+}
 function Assert-Original {
     foreach ($file in @('config.cfg','Data\Scripts\init.cfg') + $scripts) {
-        if ((Get-FileHash -LiteralPath "$root\$file").Hash -ne (Get-FileHash -LiteralPath "$GameDir\$file").Hash) {
+        if ((Get-FileHash -LiteralPath "$root\$file").Hash -ne (Get-FileHash -LiteralPath (Get-OriginalFile $file)).Hash) {
             throw "Unexpected changes to $file"
         }
     }
@@ -20,9 +25,28 @@ function Assert-Original {
 try {
     foreach ($file in @('Cryostasis.exe','config.cfg','Data\Scripts\init.cfg') + $scripts) {
         New-Item -ItemType Directory -Path (Split-Path "$root\$file") -Force | Out-Null
-        Copy-Item -LiteralPath "$GameDir\$file" -Destination "$root\$file"
+        Copy-Item -LiteralPath (Get-OriginalFile $file) -Destination "$root\$file"
     }
     Copy-Item -LiteralPath $Setup -Destination "$root\CryoFixDisplay.exe"
+    $exe = "$root\Cryostasis.exe"
+    $stock = (Get-FileHash -LiteralPath $exe).Hash
+    $image = [IO.File]::ReadAllBytes($exe)
+    $flags = [BitConverter]::ToInt32($image,60) + 22
+    $image[$flags] = $image[$flags] -bor 32
+    [IO.File]::WriteAllBytes($exe,$image)
+    Invoke-DisplayTest --apply $false
+    Assert-Original
+    Copy-Item -LiteralPath (Get-OriginalFile 'Cryostasis.exe') -Destination $exe
+    foreach ($mode in 3,1,2) {
+        '[Compatibility]',"PhysXMode=$mode" | Set-Content -LiteralPath "$root\CryoFix.ini" -Encoding ascii
+        Invoke-DisplayTest --apply
+        $cfg = Get-Content -LiteralPath "$root\config.cfg" -Raw
+        $hardware = [int]($mode -eq 3)
+        $fluids = [int]($mode -ne 2)
+        if (!$cfg.Contains("@p.hardware = $hardware") -or !$cfg.Contains("@p.fluids = $fluids")) { throw 'PhysX profile mismatch' }
+    }
+    Invoke-DisplayTest --restore
+    '[Compatibility]','PhysXMode=0' | Set-Content -LiteralPath "$root\CryoFix.ini" -Encoding ascii
     Invoke-DisplayTest --preview
     Assert-Original
     Invoke-DisplayTest --apply
@@ -54,7 +78,7 @@ try {
     }
     Add-Content -LiteralPath $menu -Value '// manual edit' -Encoding ascii
     Invoke-DisplayTest --apply $false
-    Copy-Item -LiteralPath "$GameDir\Data\Scripts\menu\menu.s" -Destination $menu
+    Copy-Item -LiteralPath (Get-OriginalFile 'Data\Scripts\menu\menu.s') -Destination $menu
     '[Display]','Width=99999','Height=99999' | Set-Content -LiteralPath "$root\CryoFix.ini" -Encoding ascii
     Invoke-DisplayTest --apply
     if ((Get-Content -LiteralPath "$root\config.cfg" -Raw) -match '99999') { throw 'Fallback failed' }
@@ -67,7 +91,20 @@ try {
     Invoke-DisplayTest --apply $false
     Invoke-DisplayTest --restore
     Assert-Original
-    'Display tests passed'
+    $configPath = "$root\config.cfg"
+    $high = (Get-Content -LiteralPath $configPath -Raw) -replace '(@r\.(?:diffusemap|normalmap|specularmap) = )\d', '$1HIGH'
+    $high = $high.Replace('HIGH','0').Replace('@r.antialiasing = 0','@r.antialiasing = 1').Replace('@r.waterreflection = 0','@r.waterreflection = 1')
+    [IO.File]::WriteAllText($configPath, $high)
+    Invoke-DisplayTest --low-memory
+    $low = Get-Content -LiteralPath $configPath -Raw
+    foreach ($key in 'r.diffusemap','r.normalmap','r.specularmap','r.antialiasing','r.waterreflection','p.hardware','p.fluids') {
+        $value = if ($key.EndsWith('map')) { 2 } else { 0 }
+        if (!$low.Contains("@$key = $value")) { throw "Recovery failed for $key" }
+    }
+    Invoke-DisplayTest --restore
+    Assert-Original
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne $stock) { throw 'Game executable changed' }
+    'Display and compatibility tests passed'
 } finally {
     if ((Resolve-Path -LiteralPath $root).Path -eq $root -and (Split-Path $root -Leaf) -match '^CryoFix-[0-9a-f]{32}$') {
         Remove-Item -LiteralPath $root -Recurse -Force
