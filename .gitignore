@@ -1,0 +1,5 @@
+/build*/
+*.log
+*.dmp
+*.user
+.vs/

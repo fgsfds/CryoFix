@@ -1,0 +1,103 @@
+#include "identity.h"
+#include <dbghelp.h>
+
+namespace {
+using Factory = HRESULT (WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
+Factory factory;
+INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+wchar_t folder[MAX_PATH];
+bool logging;
+decltype(&MiniDumpWriteDump) writeDump;
+LPTOP_LEVEL_EXCEPTION_FILTER previous;
+LONG dumping;
+
+void record(const char* message) {
+    if (!logging) return;
+    wchar_t path[MAX_PATH];
+    swprintf(path, MAX_PATH, L"%lsCryoFix.log", folder);
+    HANDLE file = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    SYSTEMTIME t;
+    GetSystemTime(&t);
+    char line[512];
+    int n = snprintf(line, sizeof line, "%04u-%02u-%02uT%02u:%02u:%02uZ [%lu] %s\r\n",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, GetCurrentProcessId(), message);
+    DWORD written;
+    if (n > 0 && n < int(sizeof line)) WriteFile(file, line, n, &written, nullptr);
+    CloseHandle(file);
+}
+
+LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
+    if (InterlockedExchange(&dumping, 1)) return EXCEPTION_CONTINUE_SEARCH;
+    wchar_t path[MAX_PATH];
+    swprintf(path, MAX_PATH, L"%lsCryoFix-%lu-%llu.dmp", folder, GetCurrentProcessId(), GetTickCount64());
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    BOOL ok = FALSE;
+    if (file != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION ex{GetCurrentThreadId(), info, FALSE};
+        ok = writeDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpNormal, &ex, nullptr, nullptr);
+        CloseHandle(file);
+    }
+    char message[128];
+    snprintf(message, sizeof message, "Exception 0x%08lx at %p, minidump %s",
+             info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress,
+             ok ? "saved" : "failed");
+    record(message);
+    InterlockedExchange(&dumping, 0);
+    return previous ? previous(info) : EXCEPTION_CONTINUE_SEARCH;
+}
+
+BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
+    // Delay all initialization until the first call outside the loader lock.
+    wchar_t system[MAX_PATH];
+    UINT size = GetSystemDirectoryW(system, MAX_PATH);
+    if (!size || size > MAX_PATH - 16) return TRUE;
+    wcscat(system, L"\\dinput8.dll");
+    auto input = LoadLibraryExW(system, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (input) factory = reinterpret_cast<Factory>(GetProcAddress(input, "DirectInput8Create"));
+    wchar_t exe[MAX_PATH];
+    DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (!length || length >= MAX_PATH) return TRUE;
+    auto name = wcsrchr(exe, L'\\');
+    if (!name || _wcsicmp(name + 1, L"Cryostasis.exe") || name - exe > MAX_PATH - 64) return TRUE;
+    wcsncpy(folder, exe, name - exe + 1);
+    wchar_t ini[MAX_PATH];
+    swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
+    logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
+    record("CryoFix 0.1.0 x86");
+    char hash[65]{};
+    bool known = fingerprint(exe, hash) && !strcmp(hash, steam);
+    record(*hash ? hash : "SHA-256 unavailable");
+    record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
+    if (GetPrivateProfileIntW(L"Diagnostics", L"EnableCrashDumps", 1, ini) == 1) {
+        auto dbg = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (dbg) writeDump = reinterpret_cast<decltype(writeDump)>(GetProcAddress(dbg, "MiniDumpWriteDump"));
+        // The exception filter remains installed until process exit.
+        HMODULE self;
+        if (writeDump && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_PIN, folder, &self)) {
+            previous = SetUnhandledExceptionFilter(onCrash);
+            record("Minidumps enabled");
+        } else record("Minidumps unavailable");
+    } else record("Minidumps disabled");
+    return TRUE;
+}
+}
+
+extern "C" __declspec(dllexport) HRESULT WINAPI DirectInput8Create(
+    HINSTANCE instance, DWORD version, REFIID iid, LPVOID* result, LPUNKNOWN outer) {
+    InitOnceExecuteOnce(&once, initialize, nullptr, nullptr);
+    if (!factory) {
+        record("System DirectInput unavailable");
+        return E_FAIL;
+    }
+    HRESULT hr = factory(instance, version, iid, result, outer);
+    char message[80];
+    snprintf(message, sizeof message, "DirectInput8Create returned 0x%08lx", (unsigned long)hr);
+    record(message);
+    return hr;
+}
+#ifdef _MSC_VER
+#pragma comment(linker, "/export:DirectInput8Create=_DirectInput8Create@20")
+#endif
