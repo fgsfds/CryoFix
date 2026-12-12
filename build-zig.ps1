@@ -4,8 +4,10 @@ Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force build-zig | Out-Null
     $flags = @('cc','-target','x86-windows-gnu','-std=c++20','-O2','-fno-exceptions','-fno-rtti','-Wall','-Wextra','-s')
-    & $Zig @flags proxy.cpp -shared -lbcrypt proxy.def -o build-zig/dinput8.dll
+    & $Zig @flags proxy.cpp -shared -lbcrypt -luser32 proxy.def -o build-zig/dinput8.dll
     if ($LASTEXITCODE) { throw 'DLL build failed' }
+    & $Zig @flags setup.cpp -lbcrypt -luser32 -lshell32 -o build-zig/CryoFixDisplay.exe
+    if ($LASTEXITCODE) { throw 'Setup build failed' }
     & $Zig @flags tests/smoke.cpp -o build-zig/Cryostasis.exe
     if ($LASTEXITCODE) { throw 'Test build failed' }
     Copy-Item CryoFix.ini build-zig

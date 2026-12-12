@@ -48,6 +48,42 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
     return previous ? previous(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 
+BOOL CALLBACK findWindow(HWND hwnd, LPARAM data) {
+    DWORD pid;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == GetCurrentProcessId() && !GetWindow(hwnd, GW_OWNER) && IsWindowVisible(hwnd)) {
+        wchar_t title[128]{};
+        GetWindowTextW(hwnd, title, 128);
+        if (_wcsnicmp(title, L"Cryostasis", 10) == 0 && !(GetWindowLongW(hwnd, GWL_STYLE) & WS_CHILD)) {
+            *reinterpret_cast<HWND*>(data) = hwnd;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+DWORD WINAPI inspectDisplay(void*) {
+    HWND hwnd = nullptr;
+    for (int i = 0; i < 60 && !hwnd; ++i) {
+        Sleep(250);
+        EnumWindows(findWindow, reinterpret_cast<LPARAM>(&hwnd));
+    }
+    if (!hwnd) { record("Game window not found"); return 0; }
+    Sleep(1500);
+    RECT client{}, outer{};
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    if (!GetClientRect(hwnd, &client) || !GetWindowRect(hwnd, &outer) ||
+        !EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode)) return 0;
+    char message[192];
+    snprintf(message, sizeof message, "Client %ldx%ld, window %ldx%ld at %ld,%ld, primary %lux%lu at %lu Hz, style 0x%08lx",
+             client.right, client.bottom, outer.right - outer.left, outer.bottom - outer.top,
+             outer.left, outer.top, mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency,
+             (unsigned long)GetWindowLongW(hwnd, GWL_STYLE));
+    record(message);
+    return 0;
+}
+
 BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     // Delay all initialization until the first call outside the loader lock.
     wchar_t system[MAX_PATH];
@@ -65,11 +101,15 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.1.0 x86");
+    record("CryoFix 0.2.0 x86");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && !strcmp(hash, steam);
     record(*hash ? hash : "SHA-256 unavailable");
     record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
+    if (known && logging) {
+        HANDLE worker = CreateThread(nullptr, 0, inspectDisplay, nullptr, 0, nullptr);
+        if (worker) CloseHandle(worker);
+    }
     if (GetPrivateProfileIntW(L"Diagnostics", L"EnableCrashDumps", 1, ini) == 1) {
         auto dbg = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (dbg) writeDump = reinterpret_cast<decltype(writeDump)>(GetProcAddress(dbg, "MiniDumpWriteDump"));
