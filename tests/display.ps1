@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $TestExe = (Resolve-Path -LiteralPath $TestExe).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) ("CryoFix-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path "$root\Data\Scripts" | Out-Null
-$scripts = @('Data\Scripts\game\movie_proc.s','Data\Areas\BIOS91\Scripts\startup.cfg','Data\Areas\BIOS90\Scripts\scene90_2.cfg','Data\Scripts\description\weapon.cfg','Data\Scripts\menu\menu.s','Data\Scripts\menu\menu_options.s','Data\Scripts\menu\menu_gui.s','Data\Scripts\menu\menu_saveload.s','Data\Scripts\menu\menu_credits.s','Data\Scripts\gui\gui.cfg','Data\Scripts\gui\showevent.cfg','Data\Scripts\gui\video.cfg','Data\Scripts\gui\showweapon.cfg')
+$scripts = @('Data\Areas\BIOS90\Scripts\chronos.cfg','Data\Scripts\description\weapon.cfg','Data\Scripts\menu\menu.s','Data\Scripts\menu\menu_options.s','Data\Scripts\menu\menu_gui.s','Data\Scripts\menu\menu_saveload.s','Data\Scripts\menu\menu_credits.s','Data\Scripts\gui\gui.cfg','Data\Scripts\gui\showevent.cfg','Data\Scripts\gui\video.cfg','Data\Scripts\gui\showweapon.cfg')
 function Invoke-Case([string[]]$Ini, [string[]]$Patterns, [bool]$Success = $true) {
     $Ini | Set-Content -LiteralPath "$root\CryoFix.ini" -Encoding ascii
     $output = & $TestExe

@@ -123,6 +123,56 @@ static bool correctProjection(BYTE* site, float scale) {
     return true;
 }
 
+// The world renderer has already selected gameplay, zoom or cinematic FOV
+// here. Only its transient projection receives Hor+. The script variable
+// stays in 4:3 degrees, including when the game serializes it.
+namespace world {
+constexpr double radians = 3.141592653589793 / 180;
+static float* angle;
+static double scale;
+
+static double factor(int base, double width) {
+    return width * tan(base*radians/2) / tan(80*radians/2);
+}
+
+static float project(float input, double multiplier) {
+    if (!(input > 0 && input < 3.14159265f) || multiplier == 1) return input;
+    return float(2 * atan(tan(input * .5) * multiplier));
+}
+
+static float WINAPI halfAngle(float input) {
+    // Also update the value saved/restored around the separate 3D HUD pass.
+    *angle = project(input, scale);
+    return *angle * .5f;
+}
+
+static bool install(BYTE* image, double multiplier) {
+    BYTE* site = image + 0x1361d5;
+    auto current = reinterpret_cast<float*>(image + 0x2d6a5c);
+    // fld [world angle]; fmul [0.5]. Check relocated operands as well.
+    BYTE expected[] = {0xd9,0x05,0,0,0,0, 0xdc,0x0d,0,0,0,0};
+    BYTE* half = image + 0x27a160;
+    static_assert(sizeof current == 4);
+    memcpy(expected+2,&current,4);
+    memcpy(expected+8,&half,4);
+    if (memcmp(site,expected,sizeof expected)) return false;
+    // push [world angle]; call stdcall helper; nop. The game's tangent
+    // routine still receives the half-angle in ST(0).
+    BYTE code[] = {0xff,0x35,0,0,0,0, 0xe8,0,0,0,0,0x90};
+    DWORD offset = DWORD(uintptr_t(halfAngle)-uintptr_t(site+11));
+    memcpy(code+2,&current,4);
+    memcpy(code+7,&offset,4);
+    DWORD old, unused;
+    if (!VirtualProtect(site,sizeof code,PAGE_EXECUTE_READWRITE,&old)) return false;
+    angle = current;
+    scale = multiplier;
+    memcpy(site,code,sizeof code);
+    FlushInstructionCache(GetCurrentProcess(),site,sizeof code);
+    VirtualProtect(site,sizeof code,old,&unused);
+    return true;
+}
+}
+
 static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullptr) {
     Layout layout{};
     const bool safe = GetPrivateProfileIntW(L"Display", L"SafeMode", 0, ini) == 1;
@@ -192,7 +242,8 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
     int base = option(L"BaseFOV", 80);
     if (safe || base < 50 || base > 110) base = 80;
     double factor = !safe && layout.aspect > 4.0/3 ? layout.aspect * 0.75 : 1;
-    layout.camera = horizontal(base, option(L"HorPlus", 1) ? factor : 1);
+    double widthScale = option(L"HorPlus", 1) ? factor : 1;
+    double projection = world::factor(base, widthScale);
     layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
     layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
     ice::enabled = layout.ui < 1 && ice::prepare(root);
@@ -214,11 +265,11 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
 #endif
     layout.movies = option(L"FitMovies", 1) != 0;
     char fov[24], view[24];
-    snprintf(fov, sizeof fov, "%.5f", layout.camera);
+    snprintf(fov, sizeof fov, "%.5f", horizontal(base, widthScale));
     snprintf(view, sizeof view, "%.5f", horizontal(54, layout.weaponScale));
-    Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fov", fov, 0}, {"r.fovweapon", view, 0}};
+    Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fovweapon", view, 0}};
     int settings = recovery ? int(sizeof cfg / sizeof *cfg) : 3 + (physics != 0) + (physics >= 2);
-    if (!video.edit(cfg, settings) || !init.edit(script, 4))
+    if (!video.edit(cfg, settings) || !init.edit(script, 3))
         return fail("Missing or duplicate setting. No files changed.");
     if (!preservePreferences(cfg, settings)) return fail("Unsupported preferences script");
     if (!safe) {
@@ -229,6 +280,10 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
         if (!correctProjection(image + 0x7a8f7, float(layout.ui)))
             return fail("Unexpected 3D HUD projection");
         record("Corrected 3D HUD projection");
+    }
+    if (image && !safe && projection != 1) {
+        if (!world::install(image,projection)) return fail("Unexpected world projection");
+        record("World camera projection corrected");
     }
     char details[256];
     snprintf(details, sizeof details, "Runtime %dx%d %s, logos %s, FOV %s, viewmodel %s, UI %.2f%%, PhysX %s%s%s",

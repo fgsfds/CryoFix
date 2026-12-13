@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.7** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.8** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -82,7 +82,9 @@ The camera and the first-person model have separate fields of view. To see more 
 | `ScaleViewmodel` | `1` | Widens the field of view for hands and held items. Use `0` to keep their original angles. The 3D HUD uses its original angles with `FixUI=1`. |
 | `FitMovies` | `1` | Fits scripted 16:9 movies inside the screen and prevents negative letterbox bars. |
 
-With `BaseFOV=80` and `HorPlus=1`, the calculated horizontal view is **96.42° at 16:9** and **112.33° at 2560 × 1080**. If a save restores the default 80° view, CryoFix reapplies the configured angle outside active zoom. Scripted cameras and custom angles in saves can differ.
+With `BaseFOV=80` and `HorPlus=1`, the calculated horizontal view is **96.42° at 16:9** and **112.33° at 2560 × 1080**. CryoFix applies the adjustment when the renderer builds the world projection. Zoom and in-engine camera transitions keep their original timing. `BaseFOV` changes the normal view and scales the other angles proportionally in projection space.
+
+The game keeps its original camera values in new saves. An older save that already contains a widened angle can still look too wide because the game stores no indication of which patch produced it. CryoFix leaves these values intact. The Chronos camera returns to its normal 80° input if the exit script interrupts the transition.
 
 ### Loading screens
 
@@ -144,7 +146,7 @@ The check runs when DirectInput starts. If Windows or Steam stops the game befor
 
 ### The menu still looks stretched
 
-Check `CryoFix.log` for **Runtime overrides disabled**. CryoFix checks the executable and fourteen original scripts, including the game's preference writer. A mismatched script, invalid profile or unsupported setting can prevent the overrides from activating. Restore original scripts and try moving `CryoFix.user.cfg` aside. If validation fails on a recognized installation, settings writes go to `CryoFix.fallback.cfg` to protect the original config and your existing profile.
+Check `CryoFix.log` for **Runtime overrides disabled**. CryoFix checks the executable and twelve original scripts, including the game's preference writer. A mismatched script, invalid profile or unsupported setting can prevent the overrides from activating. Restore original scripts and try moving `CryoFix.user.cfg` aside. If validation fails on a recognized installation, settings writes go to `CryoFix.fallback.cfg` to protect the original config and your existing profile.
 
 ### Checking the log and reporting a crash
 

@@ -53,30 +53,53 @@ static bool testLoading() {
     static Config out{L"loading"};
     Layout l{};
     l.ui = .75;
-    l.camera = horizontal(80,4./3);
     const char* draw = "   render_pic\r\n";
     const char* zoom = "  call Calc_Camera_Zoom\r\n";
     if (!renderLine(out,Saves,1216,draw,l) || strcmp(out.output,draw)) return false;
     if (!renderLine(out,Saves,1230,draw,l) || !strstr(out.output,"2drect.w *= 0.7500000")) return false;
     out.length = 0;
-    if (!renderLine(out,Hud,738,zoom,l) ||
-        !strstr(out.output,"if (zoom_time <= 0)") ||
-        !strstr(out.output,"if (r.fov = 80) r.fov = 96.41834") ||
-        !strstr(out.output,zoom)) return false;
-    out.length = 0;
-    l.camera = 80;
     if (!renderLine(out,Hud,738,zoom,l) || strcmp(out.output,zoom)) return false;
-    // With square pixels the horizontal and vertical focal lengths must agree.
-    constexpr double rad = 3.141592653589793 / 360;
-    const int widths[] = {1440,1920,2560,3840};
-    for (int w : widths) {
-        double angle = horizontal(80,w/1440.);
-        if (fabs(w/tan(angle*rad) - 1440/tan(80*rad)) > 1e-5) return false;
-    }
+    out.length = 0;
+    if (!renderLine(out,Chronos,1191,"  call camnone\r\n",l) ||
+        strcmp(out.output,"  call camnone\r\n  r.fov = 80\r\n")) return false;
     return true;
 }
 
+static bool testWorld() {
+    constexpr double rad = world::radians;
+    const int widths[] = {1440,1920,2560,3840};
+    for (int w : widths) {
+        double scale = world::factor(80,w/1440.);
+        // Sweep through scripted angles, including the Chronos transition.
+        for (int step=60; step<=440; ++step) {
+            float input = float(step*.25*rad);
+            float output = world::project(input,scale);
+            if (fabs(tan(output*.5)/tan(input*.5) - w/1440.) > .00001) return false;
+            if (w == 1440 && input != output) return false;
+        }
+    }
+    if (fabs(world::project(float(80*rad),world::factor(95,1))/rad - 95) > .0001) return false;
+    if (world::project(0,2) != 0 || world::project(4,2) != 4) return false;
+
+    static BYTE image[0x2d6a60];
+    BYTE* site = image + 0x1361d5;
+    if (world::install(image,2)) return false;
+    auto angle = reinterpret_cast<float*>(image + 0x2d6a5c);
+    BYTE* half = image + 0x27a160;
+    site[0]=0xd9; site[1]=5; site[6]=0xdc; site[7]=0x0d;
+    memcpy(site+2,&angle,4);
+    memcpy(site+8,&half,4);
+    if (!world::install(image,4./3) || world::install(image,4./3)) return false;
+    DWORD offset;
+    memcpy(&offset,site+7,4);
+    if (site[0]!=0xff || site[1]!=0x35 || site[6]!=0xe8 ||
+        uintptr_t(site+11)+offset != uintptr_t(world::halfAngle)) return false;
+    float value = world::halfAngle(float(80*rad));
+    return *angle == 2*value && fabs(*angle/rad-96.41834)<.0001;
+}
+
 int main(int argc, char** argv) {
+    if (!testWorld()) return 15;
     if (!testLoading()) return 14;
     if (!testGauges()) return 13;
     DWORD n = GetCurrentDirectoryW(MAX_PATH, folder);

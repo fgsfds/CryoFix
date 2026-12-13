@@ -4,12 +4,10 @@
 
 // This manifest describes the English Steam scripts. Generate from verified
 // originals on each run so applying twice never scales coordinates twice.
-enum Script { Movie, Finale, Scene, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Gauges, Count };
+enum Script { Chronos, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Gauges, Count };
 #define SCRIPT(path, hash) {L"Data\\" path, hash}
 static Config scripts[] = {
-    SCRIPT(L"Scripts\\game\\movie_proc.s", "7b5fb85f88780af27953b63509f55643863b000295c6fe1b9334c15079117334"),
-    SCRIPT(L"Areas\\BIOS91\\Scripts\\startup.cfg", "1eb029ead559dba151e7657b07162abf051371b94259b0b9f2d24d4f717c9091"),
-    SCRIPT(L"Areas\\BIOS90\\Scripts\\scene90_2.cfg", "ce1ced703beef42a480d979eedfafd6df132edb93507bdb1fa8c51af51f875e7"),
+    SCRIPT(L"Areas\\BIOS90\\Scripts\\chronos.cfg", "232753f7c4e11808c3d924200bbf2444a16dd78de167300a73a41cc60413b40b"),
     SCRIPT(L"Scripts\\description\\weapon.cfg", "08071472b85ddebfdf169742872931d9b9f0da0c4b693f3930ecfea6c7a254b7"),
     SCRIPT(L"Scripts\\menu\\menu.s", "17c5248566909cec90a354c028714266bf72e3aaa6f1ae29df537559f57bc9b5"),
     SCRIPT(L"Scripts\\menu\\menu_options.s", "4083568eb12c676debb096e0dd5c6d42eaa49ffef3e96667e7a8bf557981012e"),
@@ -27,7 +25,7 @@ static_assert(sizeof scripts / sizeof *scripts == Count);
 #include "ice.h"
 
 struct Layout {
-    double aspect, ui, camera, weaponScale;
+    double aspect, ui, weaponScale;
     bool movies, liveSync, iceShader;
     int w, h;
 };
@@ -51,11 +49,9 @@ static bool append(Config& file, const char* fmt, ...) {
 static bool renderLine(Config& file, Script id, int number, const char* raw, const Layout& l) {
     const char* s = raw + strspn(raw, " \t");
     if (!strncmp(s, "//", 2)) return append(file, "%s", raw);
-    // Old saves restore the original camera after init.cfg has run.
-    if (id == Hud && number == 738 && fabs(l.camera-80) > 0.00001)
-        return append(file, "  if (zoom_time <= 0)\r\n    if (r.fov = 80) r.fov = %.5f\r\n%s", l.camera, raw);
-    if (id <= Scene && !strncmp(s, "r.fov = 80", 10))
-        return append(file, " r.fov = %.5f\r\n", l.camera);
+    // This exit cancels Chronos_End_Fov before it can reach its 80° target.
+    if (id == Chronos && number == 1191)
+        return append(file, "%s  r.fov = 80\r\n", raw);
     // CalcGUIMovement saves ax here. Translate by the extra half-frustum
     // at each gauge's depth before camera rotation, including the 60° heater.
     if (id == Gauges && number == 517 && l.ui < 1) {
