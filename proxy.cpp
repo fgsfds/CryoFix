@@ -11,6 +11,7 @@ inline void* operator new(size_t, void* p) noexcept { return p; }
 #include <new>
 #endif
 #include "identity.h"
+#include "laa.h"
 #include <dbghelp.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -44,6 +45,27 @@ void record(const char* message) {
     CloseHandle(file);
 }
 
+
+// Called once from DirectInput8Create after loader initialization and recognition.
+void applyLAAPatch(const wchar_t* exe, const wchar_t* ini, const char* hash) {
+    laa::WaitForPreviousInstance();
+    UINT mode = laa::PatchMode(GetPrivateProfileIntW(L"Compatibility", L"CheckLAAPatch", 1, ini));
+    if (!mode || (strcmp(hash,steam) && strcmp(hash,steamUnpacked))) return;
+    switch (laa::PerformLAAPatch(exe, mode == 1)) {
+    case laa::PatchResult::Declined:
+        if (!WritePrivateProfileStringW(L"Compatibility",L"CheckLAAPatch",L"0",ini))
+            record("Cannot save CheckLAAPatch=0");
+        break;
+    case laa::PatchResult::Patched:
+        record("LAA patch verified and installed, restarting");
+        if (!laa::StartNewInstance(exe))
+            laa::ShowError(L"Patched successfully. Restart Cryostasis through Steam.");
+        ExitProcess(0);
+    case laa::PatchResult::Failed:
+        record("LAA patch failed");
+        break;
+    }
+}
 
 #include "dx10.h"
 #include "audio.h"
@@ -155,12 +177,13 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.6.3 x86");
+    record("CryoFix 0.6.5 x86");
     if (!bound) record("Runtime file overrides unavailable");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
     record(*hash ? hash : "SHA-256 unavailable");
     record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
+    if (known) applyLAAPatch(exe, ini, hash);
     rawEnabled = known && GetPrivateProfileIntW(L"Input", L"RawMouseInput", 1, ini) == 1;
     latency::enabled = GetPrivateProfileIntW(L"Input", L"LowLatencyMenu", 1, ini) == 1;
     menu::systemSpeed = GetPrivateProfileIntW(L"Input", L"UseSystemMenuSensitivity", 1, ini) == 1;
@@ -171,7 +194,9 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
             GET_MODULE_HANDLE_EX_FLAG_PIN, folder, &pinned)) rawEnabled = false;
     if (known && !rawEnabled) record("Raw mouse disabled");
     if (known && logging) {
-        record(!strcmp(hash, steamLaa) ? "Large Address Aware enabled" : "Large Address Aware disabled");
+        record((laa::HasLargeAddressSpace() || laa::IsModuleLAA(GetModuleHandleW(nullptr)))
+               ? "Large Address Aware enabled"
+               : "Large Address Aware disabled");
         DWORD seconds = GetPrivateProfileIntW(L"Diagnostics", L"MemoryInterval", 30, ini);
         memoryInterval = seconds >= 5 && seconds <= 3600 ? seconds * 1000 : 0;
         HANDLE worker = CreateThread(nullptr, 0, inspectDisplay, nullptr, 0, nullptr);

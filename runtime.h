@@ -12,7 +12,7 @@ static BOOL CALLBACK prepareFiles(PINIT_ONCE, PVOID, PVOID*) {
     auto tail = wcsrchr(exe, L'\\');
     if (!tail) return TRUE;
     char hash[65]{};
-    if (!fingerprint(exe, hash) || strcmp(hash, steam)) return TRUE;
+    if (!fingerprint(exe, hash) || !supported(hash)) return TRUE;
     *++tail = 0;
     wcscpy(folder, exe);
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
@@ -183,7 +183,8 @@ static BOOL WINAPI gameRead(HANDLE h, void* buffer, DWORD request, DWORD* bytes,
     if (!n || n >= MAX_PATH || n < 15 || _wcsicmp(path+n-15, L"\\Cryostasis.exe")) return false;
     auto base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
-    if (nt->FileHeader.TimeDateStamp != 0x49f72584 || nt->OptionalHeader.SizeOfImage != 0x84cc000) return false;
+    if (nt->FileHeader.TimeDateStamp != 0x49f72584 || (nt->OptionalHeader.SizeOfImage != 0x84cc000 &&
+        nt->OptionalHeader.SizeOfImage != 0x8476000)) return false;
     struct Binding { DWORD offset; const char* name; uintptr_t handler; };
     const Binding bindings[] = {
         {0x8464a6c, "CreateFileA", reinterpret_cast<uintptr_t>(gameOpen)},

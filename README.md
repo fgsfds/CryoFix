@@ -2,14 +2,14 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.3** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.5** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
 ## How to install
 
 > [!NOTE]
-> CryoFix targets the **English Steam release** (App ID 7850) on Windows. Keep the original 32-bit game executable and the legacy PhysX runtime installed. CryoFix leaves the executable and save files untouched.
+> CryoFix targets the **English Steam release** (App ID 7850) on Windows. Keep the original 32-bit game executable and the legacy PhysX runtime installed. The optional Large Address Aware (LAA) patch replaces the executable and backs up the original. Set `CheckLAAPatch=0` under `[Compatibility]` to keep the executable untouched.
 
 1. Close the game. In Steam, right-click **Cryostasis** and choose **Manage → Browse local files**.
 2. Copy **`dinput8.dll`** and **[`CryoFix.ini`](CryoFix.ini)** beside `Cryostasis.exe`. The INI is optional if you want the defaults.
@@ -127,8 +127,12 @@ To test physics separately, change `PhysXMode` under `[Compatibility]` with `Low
 
 Hardware acceleration depends on runtime and driver support. Disabling fluids removes some effects. These profiles leave cloth and shader model settings unchanged. Set both `LowMemory` and `PhysXMode` to `0` and restart to use your saved preferences.
 
-> [!CAUTION]
-> The tested Large Address Aware modification caused Steam application load error `3:0000065432` before CryoFix initialized. Restore the stock Steam executable if you encounter this error.
+> [!NOTE]
+> On 64-bit Windows, LAA allows the 32-bit process to use up to 4 GiB of virtual address space. It cannot prevent every crash. Check `CryoFix.log` for the actual address space after restarting.
+
+Under `[Compatibility]`, `CheckLAAPatch=1` prompts once on a supported unpatched build. Declining saves `0` (disabled). Use `2` only for unattended patching. The patch removes the Steam wrapper where present, enables LAA and restarts the game. Both input and output must match known SHA-256 hashes. CryoFix preserves the original as `Cryostasis.exe.bak` or the first free numbered backup. An existing `.new` file blocks installation.
+
+The check runs when DirectInput starts. If Windows or Steam stops the game before that point, including error `3:0000065432`, restore the stock executable or verify the game files in Steam. CryoFix does not change system security settings.
 
 ### The menu still looks stretched
 
@@ -150,7 +154,7 @@ When reporting a crash, include the level, steps to reproduce, resolution, PhysX
 
 ## Uninstall
 
-Close the game and move the CryoFix `dinput8.dll` out of the game directory. The next Steam launch uses the original settings and scripts. Keep `CryoFix.user.cfg` if you plan to reinstall. You can remove the INI, guide, checker, logs and other CryoFix files separately. No restore command is needed for this version.
+Close the game and move the CryoFix `dinput8.dll` out of the game directory. The next Steam launch uses the original settings and scripts. Keep `CryoFix.user.cfg` if you plan to reinstall. You can remove the INI, guide, checker, logs and other CryoFix files separately. If you used LAA, removing the DLL leaves the executable patched. With the game closed, keep a copy of the patched file and restore the corresponding backup as `Cryostasis.exe`, or verify the game files in Steam.
 
 ## Building from source
 
