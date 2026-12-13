@@ -188,10 +188,25 @@ int (WINAPI* addDSP)(void*,void*,void**);
 void* mixer;
 Description desc{};
 
+static void resetMixer() {
+    mixer = nullptr;
+    InterlockedExchange(&rate,0);
+    InterlockedExchange(&block,0);
+    queue.clear();
+    SetEvent(wake);
+}
+
 int WINAPI start(void* system, unsigned* value) {
     ensureConfiguration();
     int rc = version(system,value);
-    if (!initialized || rc || !value || *value != 0x41809 || mixer) return rc;
+    if (!initialized || rc || !value || *value != 0x41809) return rc;
+    // The game calls getVersion once per EventSystem creation. Loading
+    // releases the old mixer through the event API without System::close.
+    // Even the same address may now refer to a new FMOD system.
+    if (mixer) {
+        record("Audio: game recreated FMOD, resetting mixer attachment");
+        resetMixer();
+    }
     // Only switch FMOD to silent output once the worker can follow devices.
     // No endpoint is required yet. The user may connect one after startup.
     if (WaitForSingleObject(initialized,2000) != WAIT_OBJECT_0 || !available) {
@@ -226,11 +241,7 @@ int WINAPI attach(void* system, float a, float b, float c) {
 }
 
 int WINAPI stop(void* system) {
-    if (wake && system == mixer) {
-        InterlockedExchange(&rate,0);
-        mixer = nullptr;
-        SetEvent(wake);
-    }
+    if (wake && system == mixer) resetMixer();
     return shutdown(system);
 }
 
