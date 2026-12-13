@@ -98,7 +98,7 @@ static HANDLE WINAPI gameOpen(LPCSTR name, DWORD access, DWORD share, LPSECURITY
     AcquireSRWLockExclusive(&readerLock);
     for (auto& r : readers) {
         if (!r.handle) {
-            r = {h, file, atlas ? DWORD(sizeof ice::atlas) : file->length, 0};
+            r = {h, file, atlas ? ice::size() : file->length, 0};
             InterlockedIncrement(&activeReaders);
             ReleaseSRWLockExclusive(&readerLock);
             return h;

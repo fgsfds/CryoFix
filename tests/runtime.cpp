@@ -98,7 +98,31 @@ static bool testWorld() {
     return *angle == 2*value && fabs(*angle/rad-96.41834)<.0001;
 }
 
+static bool testIce() {
+    using namespace ice;
+    const double scales[] = {.75,.375};
+    for (double ui : scales) {
+        // A deliberately asymmetric source exposes wrapping and overwritten rows.
+        for (int j=0;j<256;++j)
+            for (int i=0;i<256;++i)
+                atlas.blocks[j*256+i] = {WORD(0x632c+j),0x4208,DWORD(i)};
+        generate(ui);
+        if (stride!=(ui==.75 ? 512 : 1024)) return false;
+        int margin=(stride-256)/2;
+        for (int j=0;j<256;++j) {
+            auto row=atlas.blocks+j*stride;
+            if (!memcmp(row,row+stride-margin,margin*sizeof(Block))) return false;
+            for (int i=0;i<256;++i) {
+                auto& b=row[margin+i];
+                if (b.light!=0x632c+j || b.dark!=0x4208 || b.indices!=DWORD(i)) return false;
+            }
+        }
+    }
+    return true;
+}
+
 int main(int argc, char** argv) {
+    if (!testIce()) return 16;
     if (!testWorld()) return 15;
     if (!testLoading()) return 14;
     if (!testGauges()) return 13;
@@ -140,18 +164,18 @@ int main(int argc, char** argv) {
             !strstr(material.output,"cryofix_ice.bmp")) return 12;
         const char* first = strstr(scripts[Menu].output,"CryoFix_Ice");
         const char* second = first ? strstr(first+1,"CryoFix_Ice") : nullptr;
-        if (!second || strstr(second+1,"CryoFix_Ice")) return 8;
+        const char* third = second ? strstr(second+1,"CryoFix_Ice") : nullptr;
+        if (!third || strstr(third+1,"CryoFix_Ice") ||
+            !strstr(scripts[Menu].output,"call RenderMenu_Ice")) return 8;
         HANDLE h = gameOpen("data\\textures\\interface\\menu\\cryofix_ice.dds",
                             GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         char magic[4];
         DWORD nread;
-        if (h == INVALID_HANDLE_VALUE || gameSize(h,nullptr) != sizeof ice::atlas ||
+        if (h == INVALID_HANDLE_VALUE || gameSize(h,nullptr) != ice::size() ||
             !gameRead(h,magic,4,&nread,nullptr) || nread!=4 || memcmp(magic,"DDS ",4) ||
             !gameClose(h)) return 9;
-        for (auto& row : ice::atlas.rows) {
-            if (!memcmp(row,row+128,128*sizeof(ice::Block))) return 10;
-            for (auto& b : row) if (b.light <= b.dark) return 11;
-        }
+        if (ice::atlas.header[4]!=DWORD(ice::stride*4) ||
+            ice::atlas.header[5]!=ice::size()-128) return 10;
     }
     printf("Video: %.80s\n", video.output);
     printf("Forced CPU=%d no fluids=%d low textures=%d\n",

@@ -119,6 +119,22 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
     if (id == Saves && number == 1216) ui = false;
     if (id == Credits && strstr(s,"render_pic") && number == 327) ui = false;
     if (!ui || l.ui == 1) return append(file, "%s", raw);
+    if (id == Menu && ice::enabled && (number == 980 || number == 1121 || number == 1913))
+        return true;
+    if (id == Menu && ice::enabled && (number == 981 || number == 1122 || number == 1914))
+        return append(file,"   call RenderMenu_Ice\r\n");
+    if (id == Menu && ice::enabled && number == 440) {
+        double width=256.0/ice::stride/l.ui;
+        if (width > .999) width=.999;
+        return append(file,
+            "procedure RenderMenu_Ice\r\n{\r\n   window.x = 0\r\n   window.y = 0\r\n   color_rgba _gui_color\r\n"
+            "   %s\r\n   2drect 0, 0, 1024, 768\r\n"
+            "   tx_mapping.x1 = %.8f\r\n   tx_mapping.x2 = %.8f\r\n"
+            "   render_pic\r\n   tx_mapping.x1 = 0\r\n   tx_mapping.x2 = 1\r\n}\r\n%s",
+            l.iceShader ? "current_shader \"CryoFix_Ice\"" :
+                          "simpletexture \"interface\\menu\\cryofix_ice.bmp\"",
+            (1-width)*.5,(1+width)*.5,raw);
+    }
     if (const char* mouse = strstr(s, "= mouse_pos_x"))
         return append(file, "%.*s= (mouse_pos_x - 512)/%.7f + 512%s",
                       int(mouse-s), s, l.ui, mouse + strlen("= mouse_pos_x"));
@@ -136,13 +152,16 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
         if (!append(file, "%s%s%s pop 2drect.x\r\n pop window.x\r\n", raw,
                     strchr(raw, '\n') ? "" : "\r\n", picture ? " pop 2drect.w\r\n" : "")) return false;
         if (id == Menu && number == 447) {
-            // Each half of the ice atlas extends from the diary towards one edge.
+            // Other menu pages keep their own artwork. Cover the filtered
+            // border texel with a small overlap from the matching ice margin.
             double side = 512 * (1 - l.ui);
-            double span = side / (1024 * l.ui);
-            if (span > 1) span = 1;
+            double centre = ice::enabled ? 256.0/ice::stride : 1;
+            double span = side*centre/(1024*l.ui);
+            if (span > .4995-centre/2) span = .4995-centre/2;
+            double overlap = ice::enabled ? 2*l.ui : 0;
             for (int right = 0; right <= 1; ++right) {
-                double seam = right ? 0.501 : 0.499;
-                double edge = seam + (right ? 1 : -1)*0.498*span;
+                double seam = .5+(right ? 1 : -1)*centre*.5;
+                double edge = seam + (right ? 1 : -1)*span;
                 if (!ice::enabled) {
                     seam = right ? 0.999 : 0.001;
                     edge = right ? 0.984 : 0.020;
@@ -153,7 +172,7 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
                                   "   render_pic\r\n",
                             l.iceShader ? "current_shader \"CryoFix_Ice\"" :
                             ice::enabled ? "simpletexture \"interface\\menu\\cryofix_ice.bmp\"" : "current_shader \"Background_Main\"",
-                            right ? 1024-side : 0, side, right ? seam : edge, right ? edge : seam)) return false;
+                            right ? 1024-side-overlap : 0, side+overlap, right ? seam : edge, right ? edge : seam)) return false;
             }
             return append(file, "   2drect 0, 0, 1024, 768\r\n"
                                 "   tx_mapping.x1 = 0\r\n   tx_mapping.x2 = 1\r\n");

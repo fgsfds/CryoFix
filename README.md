@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.8** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.9** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -42,7 +42,7 @@ Move the old utility out of the game directory and install the DLL and INI above
 Both screenshots use the same resolution. Compare the width of the **Continue** lettering and the shape of the paper clip above the logo.
 
 - **`FixUI=1`** keeps the diary at its original 4:3 proportions. The logo sits partly behind the dark panel, and the clickable areas follow the repositioned controls.
-- CryoFix samples the ice colors along the original diary’s edges and generates a continuous snow texture in memory. Each side has its own pattern, with the game’s animated snowfall across the full screen. If the original background has been modified, CryoFix stretches one margin per side.
+- CryoFix builds the main menu background as one texture in memory. It preserves the original diary and blends the ice at each edge into a separate, non-repeating snow pattern. The game’s animated snowfall covers the full screen. If the original background has been modified, CryoFix stretches one margin per side.
 - On widescreen displays, `FixUI=1` keeps the heat gauge round and anchors the 3D HUD to the screen edges. It also adjusts interaction graphics and event text. Set `FixUI=0` to use the original UI scaling.
 
 ### Resolution and borderless mode

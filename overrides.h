@@ -246,7 +246,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
     double projection = world::factor(base, widthScale);
     layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
     layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
-    ice::enabled = layout.ui < 1 && ice::prepare(root);
+    ice::enabled = layout.ui < 1 && ice::prepare(root,layout.ui);
     if (ice::enabled) {
         swprintf(material.full,MAX_PATH,L"%ls%ls",root,material.path);
         char digest[65]{};
