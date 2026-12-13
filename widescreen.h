@@ -51,6 +51,9 @@ static bool append(Config& file, const char* fmt, ...) {
 static bool renderLine(Config& file, Script id, int number, const char* raw, const Layout& l) {
     const char* s = raw + strspn(raw, " \t");
     if (!strncmp(s, "//", 2)) return append(file, "%s", raw);
+    // Old saves restore the original camera after init.cfg has run.
+    if (id == Hud && number == 738 && fabs(l.camera-80) > 0.00001)
+        return append(file, "  if (zoom_time <= 0)\r\n    if (r.fov = 80) r.fov = %.5f\r\n%s", l.camera, raw);
     if (id <= Scene && !strncmp(s, "r.fov = 80", 10))
         return append(file, " r.fov = %.5f\r\n", l.camera);
     // CalcGUIMovement saves ax here. Translate by the extra half-frustum
@@ -116,6 +119,8 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
               (id == Hud && (number == 331 || number == 636));
     if (id == Menu && (number < 410 ||
         (number >= 716 && number < 950) || number == 2176)) ui = false;
+    // Menu_LoadingScreen clears the entire back buffer before the save preview.
+    if (id == Saves && number == 1216) ui = false;
     if (id == Credits && strstr(s,"render_pic") && number == 327) ui = false;
     if (!ui || l.ui == 1) return append(file, "%s", raw);
     if (const char* mouse = strstr(s, "= mouse_pos_x"))

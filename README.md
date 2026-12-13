@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.6** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.7** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -82,7 +82,11 @@ The camera and the first-person model have separate fields of view. To see more 
 | `ScaleViewmodel` | `1` | Widens the field of view for hands and held items. Use `0` to keep their original angles. The 3D HUD uses its original angles with `FixUI=1`. |
 | `FitMovies` | `1` | Fits scripted 16:9 movies inside the screen and prevents negative letterbox bars. |
 
-With `BaseFOV=80` and `HorPlus=1`, the calculated horizontal view is **96.42° at 16:9** and **112.33° at 2560 × 1080**. Scripted cameras, zoom and settings stored in saves can differ.
+With `BaseFOV=80` and `HorPlus=1`, the calculated horizontal view is **96.42° at 16:9** and **112.33° at 2560 × 1080**. If a save restores the default 80° view, CryoFix reapplies the configured angle outside active zoom. Scripted cameras and custom angles in saves can differ.
+
+### Loading screens
+
+The save preview stays centered with black margins. During loading, CryoFix checks for Windows messages as Direct3D 9 or 10 presents frames. This helps keep the window responsive. A long operation that stops presenting frames can still cause a temporary pause.
 
 ### Raw mouse input
 

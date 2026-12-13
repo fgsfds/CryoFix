@@ -49,7 +49,35 @@ static bool testGauges() {
     return true;
 }
 
+static bool testLoading() {
+    static Config out{L"loading"};
+    Layout l{};
+    l.ui = .75;
+    l.camera = horizontal(80,4./3);
+    const char* draw = "   render_pic\r\n";
+    const char* zoom = "  call Calc_Camera_Zoom\r\n";
+    if (!renderLine(out,Saves,1216,draw,l) || strcmp(out.output,draw)) return false;
+    if (!renderLine(out,Saves,1230,draw,l) || !strstr(out.output,"2drect.w *= 0.7500000")) return false;
+    out.length = 0;
+    if (!renderLine(out,Hud,738,zoom,l) ||
+        !strstr(out.output,"if (zoom_time <= 0)") ||
+        !strstr(out.output,"if (r.fov = 80) r.fov = 96.41834") ||
+        !strstr(out.output,zoom)) return false;
+    out.length = 0;
+    l.camera = 80;
+    if (!renderLine(out,Hud,738,zoom,l) || strcmp(out.output,zoom)) return false;
+    // With square pixels the horizontal and vertical focal lengths must agree.
+    constexpr double rad = 3.141592653589793 / 360;
+    const int widths[] = {1440,1920,2560,3840};
+    for (int w : widths) {
+        double angle = horizontal(80,w/1440.);
+        if (fabs(w/tan(angle*rad) - 1440/tan(80*rad)) > 1e-5) return false;
+    }
+    return true;
+}
+
 int main(int argc, char** argv) {
+    if (!testLoading()) return 14;
     if (!testGauges()) return 13;
     DWORD n = GetCurrentDirectoryW(MAX_PATH, folder);
     if (!n || n > MAX_PATH-70) return 1;

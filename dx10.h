@@ -23,8 +23,40 @@ static HRESULT WINAPI create(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMOD
     return hr;
 }
 
+// Loading still presents frames while the normal input loop is suspended.
+static void pollWindow() {
+    static ULONGLONG last;
+    ULONGLONG now = GetTickCount64();
+    if (now-last < 250) return;
+    last = now;
+    MSG msg;
+    // Service sent messages, leaving all queued input and WM_QUIT to the game.
+    PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
+}
+
+static HRESULT WINAPI present9(IDirect3DDevice9* device) {
+    pollWindow();
+    return device->Present(nullptr,nullptr,nullptr,nullptr);
+}
+
+static bool install9() {
+    auto site = reinterpret_cast<BYTE*>(base+0x3fe0c);
+    // Original Present passes four null arguments and the device in EAX.
+    if (memcmp(site,"\x8b\x51\x44\x53\x53\x53\x53\x50\xff\xd2",10)) return false;
+    BYTE code[] = {0x50,0xe8,0,0,0,0,0x90,0x90,0x90,0x90};
+    DWORD offset = DWORD(uintptr_t(present9)-uintptr_t(site+6));
+    memcpy(code+2,&offset,4);
+    DWORD old, unused;
+    if (!VirtualProtect(site,sizeof code,PAGE_EXECUTE_READWRITE,&old)) return false;
+    memcpy(site,code,sizeof code);
+    FlushInstructionCache(GetCurrentProcess(),site,sizeof code);
+    VirtualProtect(site,sizeof code,old,&unused);
+    return true;
+}
+
 // Use the engine's live r.vsync value. The renderer caches this bit at startup.
 static HRESULT WINAPI present(IDXGISwapChain* chain, UINT interval, UINT flags) {
+    pollWindow();
     unsigned slot = *reinterpret_cast<const unsigned*>(base+0x837dfe0);
     if (slot && slot < 4096) {
         float value = reinterpret_cast<const float*>(base+0x83e1998)[slot];
@@ -51,6 +83,7 @@ static HRESULT WINAPI present(IDXGISwapChain* chain, UINT interval, UINT flags) 
 
 static bool install(bool windowed, UINT hz) {
     base = uintptr_t(GetModuleHandleW(nullptr));
+    if (!install9()) record("DX9 window polling unavailable");
     auto make = reinterpret_cast<BYTE*>(base+0x453ed);
     auto draw = reinterpret_cast<BYTE*>(base+0x43d39);
     if (memcmp(make,"\xe8\xe3\x80\x1c\x00",5) || memcmp(draw,"\x8b\x41\x20\xff\xd0",5)) return false;
