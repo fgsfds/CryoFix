@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 void record(const char*) {}
+#include "../frame.h"
 #include "../raw.h"
 #include "../menu.h"
 
@@ -75,5 +76,15 @@ int main() {
     if (x < 2.3999f || x > 2.4001f || y < 3.1999f || y > 3.2001f) return 17;
     menu::systemSpeed = false;
     if (menu::sensitivity() != 1.0) return 18;
-    puts("Raw mouse, menu cursor and Windows pointer speed checks passed");
+    frame::Rate rate;
+    for (unsigned i=0; i<=60; ++i) rate.tick(1+i*100,12000);
+    if (rate.fps != 120) return 19;
+    for (unsigned i=1; i<=30; ++i) rate.tick(6001+i*200,12000);
+    if (rate.fps != 60) return 20;
+    rate.tick(40001,12000);
+    if (rate.fps != 0) return 21;
+    frame::Shortcut key;
+    if (key.pressed(true,false) || !key.pressed(true,true) || key.pressed(true,true)
+        || key.pressed(false,false) || key.pressed(false,true) || key.pressed(true,true)) return 22;
+    puts("Mouse, menu cursor, frame rate and Alt+F4 checks passed");
 }

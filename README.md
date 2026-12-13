@@ -7,7 +7,7 @@ A Windows patch for **Cryostasis: Sleep of Reason**. It adds widescreen and ultr
 >
 > **AI disclosure.** This project was made with OpenAI Codex. AI helped write and review the code, run tests, and prepare this guide.
 
-**v0.6.9** · **[Download the latest prerelease](https://github.com/fgsfds/CryoFix/releases/tag/prerelease)** · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall)
+**v0.7.0** · **[Download the latest prerelease](https://github.com/fgsfds/CryoFix/releases/tag/prerelease)** · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall)
 
 ![The diary centered on a 32:9 display with snow filling both sides](docs/screenshots/menu-32x9-fixed.png)
 
@@ -52,6 +52,8 @@ Declining turns off future prompts. Set `CheckLAAPatch=1` to ask again. The valu
 
 - **Widescreen** — See more to the sides while keeping the same vertical view. The diary keeps its proportions, the heat gauge stays round, and movies fit the screen.
 - **DirectX 10** — Shader Model 4 uses your desktop refresh rate instead of requesting 60 Hz. Apply VSync changes separately in **Options** to avoid restarting the renderer.
+- **Frame rate** — A more precise timer prevents the game’s 1 ms pause from stretching to a full frame on some PCs. The upper-left counter shows frames per second, updated twice a second.
+- **Alt+F4** — Closes the game while it has focus. Save first.
 - **Mouse** — Raw movement works without added acceleration. The menu cursor follows Windows pointer speed independently of gameplay sensitivity.
 - **Audio** — Connect headphones during play and choose them as the default Windows output. CryoFix follows the switch, even if you launched without a playback device.
 - **Loading** — The preview has black margins. CryoFix helps keep the window responsive, though long loads can still pause.
@@ -65,6 +67,9 @@ Edit [`CryoFix.ini`](CryoFix.ini) with the game closed. Changes take effect on t
 | Use my desktop resolution | `[Display]` | Leave `Width=0` and `Height=0`. |
 | Use a specific resolution | `[Display]` | Set both dimensions, for example `Width=3440` and `Height=1440`. |
 | Use exclusive fullscreen | `[Display]` | Set `Borderless=0`. |
+| Restore the original frame timing | `[Display]` | Set `FixFrameTiming=0`. |
+| Hide the FPS counter | `[Display]` | Set `ShowFPS=0`. |
+| Disable CryoFix’s Alt+F4 shortcut | `[Input]` | Set `AltF4=0`. |
 | See the startup logos | `[Display]` | Set `SkipLogos=0`. |
 | Change the field of view | `[Widescreen]` | Adjust `BaseFOV` from 50 to 110. The default is 80 at 4:3. |
 | Slow down or speed up the menu cursor | `[Input]` | Try `MenuMouseSpeed=75` or `125`. The default is 100%. |
@@ -81,6 +86,8 @@ Under `[Widescreen]`, each of these defaults to `1`. Set an option to `0` to tur
 - `FitMovies` fits 16:9 movies without cropping.
 
 Older saves with a widened camera angle may still look too wide. CryoFix leaves stored angles intact.
+
+On DirectX 10, CryoFix limits the render queue to one frame to reduce input lag. If performance drops, set `LowLatencyDX10=0` under `[Input]` to restore the driver default.
 
 Under `[Input]`, the menu options require `RawMouseInput=1`. Set it to `0` to restore the original mouse input.
 

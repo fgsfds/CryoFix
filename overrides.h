@@ -269,7 +269,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
         }
     }
 #ifdef CRYOFIX_DX10
-    if (!safe) layout.liveSync = dx10::stage(edits,windowed,desktop.dmDisplayFrequency);
+    if (!safe) layout.liveSync = dx10::stage(edits,windowed,desktop.dmDisplayFrequency,ini);
 #endif
     layout.movies = option(L"FitMovies", 1) != 0;
     char fov[24], view[24];

@@ -8,7 +8,7 @@ struct RenderEdits {
         DWORD length, protection;
         BYTE code[12];
     };
-    Edit edits[5]{}; // DX9 Present, DX10 create/present, HUD and world
+    Edit edits[8]{}; // DX9 Present, DX10 create/present, timer, HUD, world and two debug overlay calls
     unsigned count{};
 
     template<size_t N>

@@ -177,7 +177,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.6.9 x86");
+    record("CryoFix 0.7.0 x86");
     if (!bound) record("Runtime file overrides unavailable");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
