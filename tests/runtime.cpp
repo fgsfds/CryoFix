@@ -42,11 +42,27 @@ int main() {
             gameSeek(b, -2, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER) return 6;
         if (!gameClose(a) || !gameClose(b) || activeReaders) return 7;
     }
+    if (ice::enabled) {
+        const char* first = strstr(scripts[Menu].output,"cryofix_ice.bmp");
+        const char* second = first ? strstr(first+1,"cryofix_ice.bmp") : nullptr;
+        if (!second || strstr(second+1,"cryofix_ice.bmp")) return 8;
+        HANDLE h = gameOpen("data\\textures\\interface\\menu\\cryofix_ice.dds",
+                            GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+        char magic[4];
+        DWORD nread;
+        if (h == INVALID_HANDLE_VALUE || gameSize(h,nullptr) != sizeof ice::atlas ||
+            !gameRead(h,magic,4,&nread,nullptr) || nread!=4 || memcmp(magic,"DDS ",4) ||
+            !gameClose(h)) return 9;
+        for (auto& row : ice::atlas.rows) {
+            if (!memcmp(row,row+128,128*sizeof(ice::Block))) return 10;
+            for (auto& b : row) if (b.light <= b.dark) return 11;
+        }
+    }
     printf("Video: %.80s\n", video.output);
     printf("Forced CPU=%d no fluids=%d low textures=%d\n",
            !!strstr(video.output,"@p.hardware = 0"), !!strstr(video.output,"@p.fluids = 0"),
            !!strstr(video.output,"@r.diffusemap = 2"));
     printf("Menu: transformed=%d background=%d\n",int(scripts[Menu].length != 0),
-           !!strstr(scripts[Menu].output, "tx_mapping.x1 = 0.020000"));
+           !!strstr(scripts[Menu].output, "cryofix_ice.bmp"));
     return 0;
 }

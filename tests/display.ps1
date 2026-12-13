@@ -17,7 +17,7 @@ function Invoke-Case([string[]]$Ini, [string[]]$Patterns, [bool]$Success = $true
 }
 Push-Location -LiteralPath $root
 try {
-    $files = @('config.cfg','Data\Scripts\init.cfg','Data\Scripts\game\saveconfig.s') + $scripts
+    $files = @('Data\Textures\Interface\Menu\mainmenu_background.dds','config.cfg','Data\Scripts\init.cfg','Data\Scripts\game\saveconfig.s') + $scripts
     $hashes = @{}
     foreach ($file in $files) {
         New-Item -ItemType Directory -Path (Split-Path "$root\$file") -Force | Out-Null
@@ -37,6 +37,9 @@ try {
     foreach ($file in $files) {
         if ((Get-FileHash -LiteralPath "$root\$file").Hash -ne $hashes[$file]) { throw "Changed $file" }
     }
+    # A modified background must retain the centered UI without serving the generated DDS.
+    Add-Content -LiteralPath "$root\Data\Textures\Interface\Menu\mainmenu_background.dds" -Value 'test'
+    Invoke-Case @('[Display]','Width=1280','Height=720') @('UI 75.00%', 'background=0')
     Add-Content -LiteralPath "$root\Data\Scripts\menu\menu.s" -Value '// edit'
     Invoke-Case @('[Display]') @('Unrecognized script') $false
     'Runtime profile and virtual file tests passed'

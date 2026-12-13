@@ -56,6 +56,7 @@ static Config* lookup(LPCSTR name) {
 struct Reader {
     HANDLE handle;
     Config* file;
+    DWORD length;
     DWORD offset;
 };
 static Reader readers[64];
@@ -80,13 +81,24 @@ static HANDLE WINAPI gameOpen(LPCSTR name, DWORD access, DWORD share, LPSECURITY
     auto file = lookup(name);
     if (file == &video && (mode != OPEN_EXISTING || (access & (GENERIC_WRITE | GENERIC_ALL | DELETE))))
         return CreateFileW(profile, access, share, sa, mode, flags, tpl);
-    HANDLE h = CreateFileA(name, access, share, sa, mode, flags, tpl);
-    if (!file || !ready || !file->length || h == INVALID_HANDLE_VALUE ||
-        access != GENERIC_READ || mode != OPEN_EXISTING || (flags & FILE_FLAG_OVERLAPPED)) return h;
+    bool sync = access == GENERIC_READ && mode == OPEN_EXISTING && !(flags & FILE_FLAG_OVERLAPPED);
+    bool atlas = false;
+    const char* leaf = name ? strrchr(name,'\\') : nullptr;
+    if (sync && leaf && !_stricmp(leaf+1,"cryofix_ice.dds") && ready && ice::enabled) {
+        wchar_t relative[MAX_PATH], full[MAX_PATH];
+        if (MultiByteToWideChar(CP_ACP,0,name,-1,relative,MAX_PATH)) {
+            DWORD n = GetFullPathNameW(relative,MAX_PATH,full,nullptr);
+            atlas = n && n < MAX_PATH && !_wcsicmp(full,ice::path);
+        }
+    }
+    HANDLE h = atlas ? CreateFileW(ice::backing, access, share, sa, mode, flags, tpl)
+                     : CreateFileA(name, access, share, sa, mode, flags, tpl);
+    if (!atlas && (!file || !ready || !file->length || !sync)) return h;
+    if (h == INVALID_HANDLE_VALUE) return h;
     AcquireSRWLockExclusive(&readerLock);
     for (auto& r : readers) {
         if (!r.handle) {
-            r = {h, file, 0};
+            r = {h, file, atlas ? DWORD(sizeof ice::atlas) : file->length, 0};
             InterlockedIncrement(&activeReaders);
             ReleaseSRWLockExclusive(&readerLock);
             return h;
@@ -118,7 +130,7 @@ static DWORD WINAPI gameSize(HANDLE h, DWORD* high) {
     ReaderGuard guard(h);
     if (!guard.entry) return GetFileSize(h, high);
     if (high) *high = 0;
-    return guard.entry->file->length;
+    return guard.entry->length;
 }
 
 static DWORD WINAPI gameSeek(HANDLE h, LONG low, LONG* high, DWORD method) {
@@ -128,7 +140,7 @@ static DWORD WINAPI gameSeek(HANDLE h, LONG low, LONG* high, DWORD method) {
     LARGE_INTEGER distance{};
     distance.QuadPart = low;
     if (high) distance.HighPart = *high;
-    LONGLONG base = method == FILE_CURRENT ? r->offset : method == FILE_END ? r->file->length : 0;
+    LONGLONG base = method == FILE_CURRENT ? r->offset : method == FILE_END ? r->length : 0;
     if (method > FILE_END || distance.QuadPart < -base || distance.QuadPart >= MAXDWORD-base) {
         SetLastError(distance.QuadPart < -base ? ERROR_NEGATIVE_SEEK : ERROR_INVALID_PARAMETER);
         return INVALID_SET_FILE_POINTER;
@@ -143,14 +155,18 @@ static BOOL WINAPI gameRead(HANDLE h, void* buffer, DWORD request, DWORD* bytes,
     if (!r) return ReadFile(h, buffer, request, bytes, async);
     if (bytes) *bytes = 0;
     if (async || !bytes || (!buffer && request)) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
-    Config& file = *r->file;
-    DWORD left = r->offset < file.length ? file.length-r->offset : 0;
+    DWORD left = r->offset < r->length ? r->length-r->offset : 0;
     DWORD size = request < left ? request : left;
     if (size) {
-        memcpy(buffer, file.output + r->offset, size);
+        const char* data = r->file ? r->file->output : reinterpret_cast<const char*>(&ice::atlas);
+        memcpy(buffer, data + r->offset, size);
         r->offset += size;
         *bytes = size;
-        if (!InterlockedExchange(&file.observed, 1)) {
+        if (!r->file) {
+            static LONG seen;
+            if (!InterlockedExchange(&seen,1)) record("Runtime read cryofix_ice.dds");
+        } else if (!InterlockedExchange(&r->file->observed, 1)) {
+            Config& file = *r->file;
             char line[160];
             snprintf(line, sizeof line, "Runtime read %ls (%lu bytes)", file.path, file.length);
             record(line);

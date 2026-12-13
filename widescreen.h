@@ -23,6 +23,8 @@ static Config scripts[] = {
 #undef SCRIPT
 static_assert(sizeof scripts / sizeof *scripts == Count);
 
+#include "ice.h"
+
 struct Layout {
     double aspect, ui, camera, weaponScale;
     bool movies;
@@ -104,22 +106,23 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
         if (!append(file, "%s%s%s pop 2drect.x\r\n pop window.x\r\n", raw,
                     strchr(raw, '\n') ? "" : "\r\n", picture ? " pop 2drect.w\r\n" : "")) return false;
         if (id == Menu && number == 447) {
-            // Mirror the narrow ice margins without repeating the book or text.
+            // Each half of the ice atlas extends from the diary towards one edge.
             double side = 512 * (1 - l.ui);
-            int tiles = int(ceil(side / (68 * l.ui)));
-            if (tiles > 20) tiles = 20;
-            double width = side / tiles;
-            for (int i = 0; i < tiles; ++i) {
-                for (int right = 0; right <= 1; ++right) {
-                    double x = right ? 1024-side+i*width : side-(i+1)*width;
-                    double outer = right ? 0.999 : 0.001;
-                    double inner = right ? 0.984 : 0.020;
-                    bool reverse = (i % 2) != right;
-                    if (!append(file, "   current_shader \"Background_Main\"\r\n   2drect.x = %.6f\r\n   2drect.w = %.6f\r\n"
-                                      "   tx_mapping.x1 = %.6f\r\n   tx_mapping.x2 = %.6f\r\n"
-                                      "   render_pic\r\n",
-                                x, width, reverse ? outer : inner, reverse ? inner : outer)) return false;
+            double span = side / (1024 * l.ui);
+            if (span > 1) span = 1;
+            for (int right = 0; right <= 1; ++right) {
+                double seam = right ? 0.501 : 0.499;
+                double edge = seam + (right ? 1 : -1)*0.498*span;
+                if (!ice::enabled) {
+                    seam = right ? 0.999 : 0.001;
+                    edge = right ? 0.984 : 0.020;
                 }
+                if (!append(file, "   %s\r\n"
+                                  "   2drect.x = %.6f\r\n   2drect.w = %.6f\r\n"
+                                  "   tx_mapping.x1 = %.6f\r\n   tx_mapping.x2 = %.6f\r\n"
+                                  "   render_pic\r\n",
+                            ice::enabled ? "simpletexture \"interface\\menu\\cryofix_ice.bmp\"" : "current_shader \"Background_Main\"",
+                            right ? 1024-side : 0, side, right ? seam : edge, right ? edge : seam)) return false;
             }
             return append(file, "   2drect 0, 0, 1024, 768\r\n"
                                 "   tx_mapping.x1 = 0\r\n   tx_mapping.x2 = 1\r\n");

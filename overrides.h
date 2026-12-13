@@ -168,6 +168,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini) {
     layout.camera = horizontal(base, option(L"HorPlus", 1) ? factor : 1);
     layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
     layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
+    ice::enabled = layout.ui < 1 && ice::prepare(root);
     layout.movies = option(L"FitMovies", 1) != 0;
     char fov[24], view[24];
     snprintf(fov, sizeof fov, "%.5f", layout.camera);
