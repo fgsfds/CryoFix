@@ -15,6 +15,18 @@ function Get-OriginalFile([string]$File) {
     if (Test-Path -LiteralPath "$path.CryoFix.bak") { return "$path.CryoFix.bak" }
     return $path
 }
+function Assert-MenuLayout([string]$Path, [int]$Pairs) {
+    $body = Get-Content -LiteralPath $Path -Raw
+    if ([regex]::Matches($body, '2drect\.y = 97\s+2drect\.w = 1024\s+2drect\.h = 128').Count -ne 2) {
+        throw 'Logo no longer overlaps the dark panel'
+    }
+    $background = ($body -split 'procedure RenderMenu_Background')[1].Split('}')[0]
+    if ($background.Contains('color_rgba 6, 8, 10, 255') -or
+        [regex]::Matches($background, 'current_shader "Background_Main"').Count -ne 2 * $Pairs -or
+        $background -notmatch 'tx_mapping.x1 = 0\s+tx_mapping.x2 = 1\s*$') {
+        throw 'Menu margin fill or texture coordinate reset failed'
+    }
+}
 function Assert-Original {
     foreach ($file in @('config.cfg','Data\Scripts\init.cfg') + $scripts) {
         if ((Get-FileHash -LiteralPath "$root\$file").Hash -ne (Get-FileHash -LiteralPath (Get-OriginalFile $file)).Hash) {
@@ -65,6 +77,7 @@ try {
     $movie = Get-Content -LiteralPath "$root\$($scripts[0])" -Raw
     if ([regex]::Matches($movie, 'r\.fov = 96\.41834').Count -ne 2) { throw 'Camera reset regression' }
     $menu = "$root\Data\Scripts\menu\menu.s"
+    Assert-MenuLayout $menu 3
     $before = (Get-FileHash -LiteralPath $menu).Hash
     Invoke-DisplayTest --apply
     if ((Get-FileHash -LiteralPath $menu).Hash -ne $before) { throw 'Double scaling' }
@@ -72,6 +85,7 @@ try {
     Invoke-DisplayTest --apply
     if ((Get-Content -LiteralPath "$root\config.cfg" -Raw) -match '@v.sx = 1920\b' -and
         (Get-Content -LiteralPath "$root\config.cfg" -Raw) -match '@v.sy = 810\b') {
+        Assert-MenuLayout $menu 6
         if ((Get-Content -LiteralPath "$root\Data\Scripts\init.cfg" -Raw) -notmatch 'r\.fov 112\.32725') { throw 'Incorrect ultrawide camera' }
         if ((Get-Content -LiteralPath $menu -Raw) -notmatch 'mouse_pos_x - 512\)/0\.5625000') { throw 'Mouse mapping' }
         if ((Get-Content -LiteralPath "$root\Data\Scripts\gui\video.cfg" -Raw) -notmatch '2drect\.w = 768\.0000') { throw 'Movie fit' }

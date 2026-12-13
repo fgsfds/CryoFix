@@ -87,8 +87,6 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
         (number >= 716 && number < 950) || number == 2176)) ui = false;
     if (id == Credits && strstr(s,"render_pic") && number == 327) ui = false;
     if (!ui || l.ui == 1) return append(file, "%s", raw);
-    if (id == Menu && (number == 988 || number == 1128) && strstr(s,"2drect.y = 97"))
-        return append(file, "   2drect.y = 58\r\n");
     if (const char* mouse = strstr(s, "= mouse_pos_x"))
         return append(file, "%.*s= (mouse_pos_x - 512)/%.7f + 512%s",
                       int(mouse-s), s, l.ui, mouse + strlen("= mouse_pos_x"));
@@ -106,12 +104,25 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
         if (!append(file, "%s%s%s pop 2drect.x\r\n pop window.x\r\n", raw,
                     strchr(raw, '\n') ? "" : "\r\n", picture ? " pop 2drect.w\r\n" : "")) return false;
         if (id == Menu && number == 447) {
-            // The menu clears to white. Fill the exposed sides before drawing snow.
-            double side = 512*(1-l.ui);
-            return append(file, " simpletexture \"gfx\\white.bmp\"\r\n color_rgba 6, 8, 10, 255\r\n"
-                                " 2drect.w = %.5f\r\n render_pic\r\n 2drect.x = %.5f\r\n render_pic\r\n"
-                                " 2drect 0, 0, 1024, 768\r\n color_rgba _gui_color\r\n",
-                          side, 1024-side);
+            // Mirror the narrow ice margins without repeating the book or text.
+            double side = 512 * (1 - l.ui);
+            int tiles = int(ceil(side / (68 * l.ui)));
+            if (tiles > 20) tiles = 20;
+            double width = side / tiles;
+            for (int i = 0; i < tiles; ++i) {
+                for (int right = 0; right <= 1; ++right) {
+                    double x = right ? 1024-side+i*width : side-(i+1)*width;
+                    double outer = right ? 0.999 : 0.001;
+                    double inner = right ? 0.984 : 0.020;
+                    bool reverse = (i % 2) != right;
+                    if (!append(file, "   current_shader \"Background_Main\"\r\n   2drect.x = %.6f\r\n   2drect.w = %.6f\r\n"
+                                      "   tx_mapping.x1 = %.6f\r\n   tx_mapping.x2 = %.6f\r\n"
+                                      "   render_pic\r\n",
+                                x, width, reverse ? outer : inner, reverse ? inner : outer)) return false;
+                }
+            }
+            return append(file, "   2drect 0, 0, 1024, 768\r\n"
+                                "   tx_mapping.x1 = 0\r\n   tx_mapping.x2 = 1\r\n");
         }
         return true;
     }

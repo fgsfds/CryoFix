@@ -1,4 +1,4 @@
-# CryoFix 0.5.3
+# CryoFix 0.5.4
 
 Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy supplies raw mouse movement, logs the resulting game window and collects crash diagnostics.
 
@@ -54,8 +54,10 @@ These settings use the [Widescreen] section of CryoFix.ini. Run CryoFixDisplay a
 | BaseFOV | 80 | Horizontal camera angle at 4:3 in whole degrees from 50 to 110. |
 | HorPlus | 1 | Preserve vertical framing above 4:3. Set 0 for a fixed horizontal angle. |
 | ScaleViewmodel | 1 | Adapt each first-person model and 3D gauge from its authored angle. |
-| FixUI | 1 | Center the 4:3 notebook, adjust labels, event messages, interaction art and pointer coordinates. Set 0 to use stock UI coordinates. |
+| FixUI | 1 | Center the 4:3 notebook, extend its snowy margins across wide screens, adjust labels, event messages, interaction art and pointer coordinates. Set 0 to use stock UI coordinates. |
 | FitMovies | 1 | Fit scripted 16:9 video rectangles and skip negative letterbox bars on wide screens. |
+
+The main menu keeps the original logo partly behind the dark panel. CryoFix mirrors narrow strips of the installed background along both sides, under the animated snow. No replacement textures are needed. Run option 2 after upgrading to regenerate the menu scripts.
 
 For an 80-degree baseline, the tool computes 96.42 degrees at 16:9 and 112.33 at 64:27. It updates the default camera and scripted resets after movies and in two late levels. Authored cutscene cameras, zoom effects and values embedded in existing saves may differ.
 
