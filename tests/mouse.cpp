@@ -53,5 +53,18 @@ int main() {
     state.lX = LONG_MAX;
     menu::speed = 0;
     if (menu::move(state, 1, x, y, 1920, 1080) || state.lX != LONG_MAX) return 14;
-    puts("Raw mouse and menu cursor checks passed");
+    constexpr double expected[] = {1, .03125, .0625, .125, .25, .375, .5, .625, .75, .875,
+                                   1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 1};
+    for (int level = 0; level <= 21; ++level)
+        if (menu::pointerGain(level) != expected[level]) return 15;
+    menu::speed = 100;
+    x = y = 0;
+    for (int i = 0; i < 8; ++i) {
+        state.lX = state.lY = 1;
+        if (!menu::move(state, 1, x, y, 2560, 1440, menu::pointerGain(8))) return 16;
+    }
+    if (x < 2.3999f || x > 2.4001f || y < 3.1999f || y > 3.2001f) return 17;
+    menu::systemSpeed = false;
+    if (menu::sensitivity() != 1.0) return 18;
+    puts("Raw mouse, menu cursor and Windows pointer speed checks passed");
 }

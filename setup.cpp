@@ -198,7 +198,7 @@ static int run(const char* action) {
 
 int main(int argc, char** argv) {
     if (argc > 1) return run(argv[1]);
-    puts("CryoFix 0.5.1\n1  Apply INI and play via Steam\n2  Apply INI only\n3  Safe display (800x600 window)\n4  Restore scripts and settings (discards later settings)\n5  Apply low-memory profile (low textures, CPU physics, no fluids)\nOther key exits");
+    puts("CryoFix 0.5.2\n1  Apply INI and play via Steam\n2  Apply INI only\n3  Safe display (800x600 window)\n4  Restore scripts and settings (discards later settings)\n5  Apply low-memory profile (low textures, CPU physics, no fluids)\nOther key exits");
     int choice = getchar();
     if (choice < '1' || choice > '5') return 0;
     const char* actions[] = {"--apply", "--apply", "--safe", "--restore", "--low-memory"};

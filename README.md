@@ -1,4 +1,4 @@
-# CryoFix 0.5.1
+# CryoFix 0.5.2
 
 Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy supplies raw mouse movement, logs the resulting game window and collects crash diagnostics.
 
@@ -12,7 +12,7 @@ Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The di
 
 RawMouseInput=1 under [Input] is the default. The DLL reads relative WM_INPUT counts from the DirectInput thread and passes their sum to the game once per mouse poll. CryoFix adds no acceleration, smoothing or frame-time scaling. It preserves the wheel, buttons, keyboard and Windows pointer settings. Game sensitivity and scripted camera limits still apply.
 
-MenuMouseSpeed under [Input] sets the visible menu cursor speed as a percentage. At 100, one relative count moves one client pixel horizontally or vertically. Use 1 to 400 for custom speed or 0 for the original menu scaling. This requires RawMouseInput=1. CryoFix updates the live script coordinates used for drawing and hit testing. The cursor is still drawn by the game, so frame latency can remain. Restart after changes.
+UseSystemMenuSensitivity=1 under [Input] follows the Windows pointer speed slider in menus only. CryoFix reads the speed at most once per second during movement and applies the linear multiplier without Enhance pointer precision. It leaves Windows settings untouched. Set UseSystemMenuSensitivity=0 to return to one pixel per count. MenuMouseSpeed scales either mode by a percentage from 1 to 400, with 100 as the default. Set it to 0 for the original game scaling. This requires RawMouseInput=1. CryoFix updates the live script coordinates used for drawing and hit testing. The cursor is still drawn by the game, so frame latency can remain. Restart after changes.
 
 With logging enabled, move the mouse while the game has focus and look for **Raw relative mouse counts delivered** in CryoFix.log. Until relative movement arrives, or when raw input is unavailable, the DLL passes through DirectInput. Set RawMouseInput=0 and restart to disable the wrapper. No display setup is needed for input changes.
 

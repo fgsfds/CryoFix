@@ -146,12 +146,13 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.5.1 x86");
+    record("CryoFix 0.5.2 x86");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
     record(*hash ? hash : "SHA-256 unavailable");
     record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
     rawEnabled = known && GetPrivateProfileIntW(L"Input", L"RawMouseInput", 1, ini) == 1;
+    menu::systemSpeed = GetPrivateProfileIntW(L"Input", L"UseSystemMenuSensitivity", 1, ini) == 1;
     UINT speed = GetPrivateProfileIntW(L"Input", L"MenuMouseSpeed", 100, ini);
     menu::speed = speed <= 400 ? int(speed) : 100;
     HMODULE pinned;
