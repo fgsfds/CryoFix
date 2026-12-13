@@ -19,6 +19,8 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(runtime_test tests/runtime.cpp)
     target_link_libraries(runtime_test PRIVATE bcrypt user32)
+    add_test(NAME RuntimeFiles COMMAND powershell.exe -NoProfile -File
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixture.ps1" -TestExe $<TARGET_FILE:runtime_test>)
     add_executable(audio_test tests/audio.cpp)
     target_link_libraries(audio_test PRIVATE bcrypt ole32)
     add_test(NAME AudioQueue COMMAND audio_test)

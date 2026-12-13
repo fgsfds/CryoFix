@@ -1,4 +1,5 @@
 #pragma once
+#include "render_edits.h"
 // Keep the original file encoding, comments and newline style.
 struct Setting { const char* key; const char* value; int count; char original[32]{}; };
 struct Config {
@@ -19,6 +20,23 @@ struct Config {
         return ok;
     }
 
+    bool matches(const char* hash) const {
+        char digest[65]{};
+        return digestBytes(reinterpret_cast<const BYTE*>(source),strlen(source),digest) &&
+               !strcmp(digest,hash);
+    }
+
+    static bool number(const char* start, const char* stop) {
+        if (start < stop && *start == '-') ++start;
+        bool point = false, digit = false;
+        for (; start < stop; ++start) {
+            if (*start >= '0' && *start <= '9') digit = true;
+            else if (*start == '.' && !point) point = true;
+            else return false;
+        }
+        return digit;
+    }
+
     bool edit(Setting* settings, int count) {
         char* dst = output;
         for (const char* line = source; *line;) {
@@ -34,7 +52,8 @@ struct Config {
                 start += strspn(start, " \t=");
                 const char* stop = start + strcspn(start, " \t\r\n/");
                 size_t digits = stop - start;
-                if (!digits || digits >= sizeof s.original || strspn(start, "0123456789.-") != digits) return false;
+                if (digits >= sizeof s.original || !number(start,stop)) return false;
+                if (size_t(dst-output) + (start-line) + strlen(s.value) >= sizeof output) return false;
                 memcpy(s.original, start, digits);
                 memcpy(dst, line, start - line);
                 dst += start - line;
@@ -43,10 +62,12 @@ struct Config {
                 line = stop;
                 break;
             }
+            if (size_t(dst-output) + (end-line) >= sizeof output) return false;
             memcpy(dst, line, end - line);
             dst += end - line;
             line = end;
         }
+        *dst = 0;
         length = DWORD(dst - output);
         for (int i = 0; i < count; ++i) if (settings[i].count != 1) return false;
         return true;
@@ -100,7 +121,7 @@ static bool preservePreferences(const Setting* cfg, int count) {
 
 // The engine uses a fixed 4:3 projection for its 3D HUD and first-person
 // models. Keep the vertical scale and the world camera untouched.
-static bool correctProjection(BYTE* site, float scale) {
+static bool stageHud(RenderEdits& edits, BYTE* site, float scale) {
     static float width;
     static constexpr BYTE original[] = {
         0xd9,0x1c,0x24, 0xd9,0x04,0x24, 0xd9,0xc0, 0xd9,0xe8, 0xde,0xf1
@@ -114,13 +135,8 @@ static bool correctProjection(BYTE* site, float scale) {
     static_assert(sizeof code == sizeof original && sizeof(void*) == 4);
     float* value = &width;
     memcpy(code+2, &value, sizeof value);
-    DWORD old, unused;
-    if (!VirtualProtect(site, sizeof code, PAGE_EXECUTE_READWRITE, &old)) return false;
     width = scale;
-    memcpy(site, code, sizeof code);
-    FlushInstructionCache(GetCurrentProcess(), site, sizeof code);
-    VirtualProtect(site, sizeof code, old, &unused);
-    return true;
+    return edits.add(site,code);
 }
 
 // The world renderer has already selected gameplay, zoom or cinematic FOV
@@ -146,7 +162,7 @@ static float WINAPI halfAngle(float input) {
     return *angle * .5f;
 }
 
-static bool install(BYTE* image, double multiplier) {
+static bool stage(RenderEdits& edits, BYTE* image, double multiplier) {
     BYTE* site = image + 0x1361d5;
     auto current = reinterpret_cast<float*>(image + 0x2d6a5c);
     // fld [world angle]; fmul [0.5]. Check relocated operands as well.
@@ -162,36 +178,31 @@ static bool install(BYTE* image, double multiplier) {
     DWORD offset = DWORD(uintptr_t(halfAngle)-uintptr_t(site+11));
     memcpy(code+2,&current,4);
     memcpy(code+7,&offset,4);
-    DWORD old, unused;
-    if (!VirtualProtect(site,sizeof code,PAGE_EXECUTE_READWRITE,&old)) return false;
     angle = current;
     scale = multiplier;
-    memcpy(site,code,sizeof code);
-    FlushInstructionCache(GetCurrentProcess(),site,sizeof code);
-    VirtualProtect(site,sizeof code,old,&unused);
-    return true;
+    return edits.add(site,code);
 }
 }
 
 static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullptr) {
+    RenderEdits edits;
     Layout layout{};
     const bool safe = GetPrivateProfileIntW(L"Display", L"SafeMode", 0, ini) == 1;
     const bool recovery = !safe && GetPrivateProfileIntW(L"Compatibility", L"LowMemory", 0, ini) == 1;
     targets[0] = &video;
     targets[1] = &init;
     targets[2] = &saveScript;
-    for (int i = 0; i < Count; ++i) targets[i+3] = &scripts[i];
+    if (!safe) for (int i = 0; i < Count; ++i) targets[i+3] = &scripts[i];
     swprintf(profile, MAX_PATH, L"%lsCryoFix.user.cfg", root);
     for (auto f : targets) {
         if (!f) continue;
         swprintf(f->full, MAX_PATH, L"%ls%ls", root, f->path);
-        char hash[65]{};
-        if (f->expected && (!fingerprint(f->full, hash) || strcmp(hash, f->expected))) {
+        if (!f->read(f->full)) return fail("Cannot read game settings or scripts");
+        if (f->expected && !f->matches(f->expected)) {
             char line[300];
             snprintf(line, sizeof line, "Unrecognized script %ls. Restore originals before using runtime overrides.", f->path);
             return fail(line);
         }
-        if (!f->read(f->full)) return fail("Cannot read game settings or scripts");
     }
     if (GetFileAttributesW(profile) != INVALID_FILE_ATTRIBUTES && !video.read(profile))
         return fail("Cannot read CryoFix.user.cfg");
@@ -249,10 +260,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
     ice::enabled = layout.ui < 1 && ice::prepare(root,layout.ui);
     if (ice::enabled) {
         swprintf(material.full,MAX_PATH,L"%ls%ls",root,material.path);
-        char digest[65]{};
-        if (fingerprint(material.full,digest) &&
-            !strcmp(digest,"906742d44c9fb4a998ec3613ce974688d459c46ebade72fd641e13fa2f5f4095") &&
-            material.read(material.full) &&
+        if (material.read(material.full) && material.matches("906742d44c9fb4a998ec3613ce974688d459c46ebade72fd641e13fa2f5f4095") &&
             append(material,"%s\r\nshader CryoFix_Ice\r\n{\r\n   effect \"diffuse_simple.fx\"\r\n"
                             "   targetblend_replace\r\n   temptextures\r\n"
                             "   texture_diffusemap \"interface\\menu\\cryofix_ice.bmp\"\r\n}\r\n",material.source)) {
@@ -261,7 +269,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
         }
     }
 #ifdef CRYOFIX_DX10
-    if (!safe) layout.liveSync = dx10::install(windowed,desktop.dmDisplayFrequency);
+    if (!safe) layout.liveSync = dx10::stage(edits,windowed,desktop.dmDisplayFrequency);
 #endif
     layout.movies = option(L"FitMovies", 1) != 0;
     char fov[24], view[24];
@@ -270,21 +278,19 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
     Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fovweapon", view, 0}};
     int settings = recovery ? int(sizeof cfg / sizeof *cfg) : 3 + (physics != 0) + (physics >= 2);
     if (!video.edit(cfg, settings) || !init.edit(script, 3))
-        return fail("Missing or duplicate setting. No files changed.");
+        return fail("Missing, duplicate or invalid setting. No files changed.");
     if (!preservePreferences(cfg, settings)) return fail("Unsupported preferences script");
     if (!safe) {
         for (int i = 0; i < Count; ++i)
             if (!transform(Script(i), layout)) return fail("Script override too large");
     }
-    if (image && layout.ui < 1) {
-        if (!correctProjection(image + 0x7a8f7, float(layout.ui)))
-            return fail("Unexpected 3D HUD projection");
-        record("Corrected 3D HUD projection");
-    }
-    if (image && !safe && projection != 1) {
-        if (!world::install(image,projection)) return fail("Unexpected world projection");
-        record("World camera projection corrected");
-    }
+    if (image && layout.ui < 1 && !stageHud(edits,image + 0x7a8f7,float(layout.ui)))
+        return fail("Unexpected 3D HUD projection");
+    if (image && !safe && projection != 1 && !world::stage(edits,image,projection))
+        return fail("Unexpected world projection");
+    if (!edits.apply()) return fail("Cannot enable renderer overrides");
+    if (image && layout.ui < 1) record("Corrected 3D HUD projection");
+    if (image && !safe && projection != 1) record("World camera projection corrected");
     char details[256];
     snprintf(details, sizeof details, "Runtime %dx%d %s, logos %s, FOV %s, viewmodel %s, UI %.2f%%, PhysX %s%s%s",
              x, y, windowed ? "borderless" : "exclusive", skip ? "off" : "on", fov, view,

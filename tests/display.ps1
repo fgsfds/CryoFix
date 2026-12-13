@@ -37,11 +37,18 @@ try {
     foreach ($file in $files) {
         if ((Get-FileHash -LiteralPath "$root\$file").Hash -ne $hashes[$file]) { throw "Changed $file" }
     }
+    $profile = Join-Path $root 'CryoFix.user.cfg'
+    try {
+        (Get-Content -LiteralPath "$root\config.cfg") -replace '^\s*@v\.sx\s*=.*$', '@v.sx = 1..2' |
+            Set-Content -LiteralPath $profile -Encoding ascii
+        Invoke-Case @('[Display]') @('invalid setting') $false
+    } finally { Remove-Item -LiteralPath $profile -ErrorAction SilentlyContinue }
     # A modified background must retain the centered UI without serving the generated DDS.
     Add-Content -LiteralPath "$root\Data\Textures\Interface\Menu\mainmenu_background.dds" -Value 'test'
     Invoke-Case @('[Display]','Width=1280','Height=720') @('UI 75.00%', 'background=0')
     Add-Content -LiteralPath "$root\Data\Scripts\menu\menu.s" -Value '// edit'
     Invoke-Case @('[Display]') @('Unrecognized script') $false
+    Invoke-Case @('[Display]','SafeMode=1') @('800x600','safe mode','transformed=0')
     'Runtime profile and virtual file tests passed'
 } finally {
     Pop-Location

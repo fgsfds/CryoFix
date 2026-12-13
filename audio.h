@@ -32,6 +32,7 @@ struct Queue {
     }
     unsigned pop(float* dst, unsigned frames, unsigned threshold) {
         AcquireSRWLockExclusive(&lock);
+        if (threshold > capacity) threshold = capacity;
         unsigned used = count < threshold ? 0 : (count < frames ? count : frames);
         unsigned first = used < capacity-head ? used : capacity-head;
         memcpy(dst, samples+2*head, first*8);
@@ -50,7 +51,13 @@ struct Queue {
 };
 Queue queue;
 volatile LONG rate, block, listening;
-HANDLE wake;
+HANDLE wake, initialized;
+volatile LONG available;
+
+static void signalStartup(bool ok) {
+    InterlockedExchange(&available,ok);
+    SetEvent(initialized);
+}
 
 int WINAPI mix(void*, float* input, float* output, unsigned frames, int inChannels, int outChannels) {
     if (!input || !output || inChannels != outChannels) return 0;
@@ -120,14 +127,20 @@ struct Stream {
 };
 
 DWORD WINAPI outputThread(void*) {
-    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 1;
+    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+        signalStartup(false);
+        return 1;
+    }
     IMMDeviceEnumerator* devices = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
                                 __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&devices)))) {
         record("Audio: endpoint enumeration unavailable");
+        signalStartup(false);
         CoUninitialize();
         return 1;
     }
+    record("Audio: following Windows default playback device");
+    signalStartup(true);
     Stream stream;
     LPWSTR last = nullptr;
     ULONGLONG next = 0;
@@ -178,7 +191,14 @@ Description desc{};
 int WINAPI start(void* system, unsigned* value) {
     ensureConfiguration();
     int rc = version(system,value);
-    if (wake && !rc && value && *value == 0x41809 && !mixer && !setOutput(system, 2)) {
+    if (!initialized || rc || !value || *value != 0x41809 || mixer) return rc;
+    // Only switch FMOD to silent output once the worker can follow devices.
+    // No endpoint is required yet. The user may connect one after startup.
+    if (WaitForSingleObject(initialized,2000) != WAIT_OBJECT_0 || !available) {
+        record("Audio: worker unavailable, keeping original FMOD output");
+        return rc;
+    }
+    if (!setOutput(system, 2)) {
         mixer = system;
         record("Audio: persistent FMOD mixer selected");
     }
@@ -219,19 +239,25 @@ void install(const wchar_t* ini) {
     auto lib = GetModuleHandleW(L"fmodex.dll");
     wchar_t file[MAX_PATH];
     char digest[65]{};
-    if (!lib || !GetModuleFileNameW(lib,file,MAX_PATH) || !fingerprint(file,digest) ||
+    DWORD length = lib ? GetModuleFileNameW(lib,file,MAX_PATH) : 0;
+    if (!length || length >= MAX_PATH || !fingerprint(file,digest) ||
         strcmp(digest,"74ee8b333bb4055b554b4da716dc6b925341728a8f228be0d824a92dc473a6f1")) return;
-    setOutput = (decltype(setOutput))uintptr_t(GetProcAddress(lib,"FMOD_System_SetOutput"));
-    getFormat = (decltype(getFormat))uintptr_t(GetProcAddress(lib,"FMOD_System_GetSoftwareFormat"));
-    createDSP = (decltype(createDSP))uintptr_t(GetProcAddress(lib,"FMOD_System_CreateDSP"));
-    addDSP = (decltype(addDSP))uintptr_t(GetProcAddress(lib,"FMOD_System_AddDSP"));
+    setOutput = loadProc<decltype(setOutput)>(lib,"FMOD_System_SetOutput");
+    getFormat = loadProc<decltype(getFormat)>(lib,"FMOD_System_GetSoftwareFormat");
+    createDSP = loadProc<decltype(createDSP)>(lib,"FMOD_System_CreateDSP");
+    addDSP = loadProc<decltype(addDSP)>(lib,"FMOD_System_AddDSP");
     if (!setOutput || !getFormat || !createDSP || !addDSP) return;
     wake = CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if (!wake) return;
-    HANDLE thread = CreateThread(nullptr,0,outputThread,nullptr,0,nullptr);
-    if (!thread) { CloseHandle(wake); return; }
+    initialized = CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    HANDLE thread = initialized ? CreateThread(nullptr,0,outputThread,nullptr,0,nullptr) : nullptr;
+    if (!thread) {
+        if (initialized) CloseHandle(initialized);
+        CloseHandle(wake);
+        initialized = wake = nullptr;
+        return;
+    }
     CloseHandle(thread);
-    record("Audio: following Windows default playback device");
 }
 
 void bind(BYTE* base) {

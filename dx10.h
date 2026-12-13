@@ -1,4 +1,5 @@
 #pragma once
+#include "render_edits.h"
 
 namespace dx10 {
 static uintptr_t base;
@@ -39,19 +40,14 @@ static HRESULT WINAPI present9(IDirect3DDevice9* device) {
     return device->Present(nullptr,nullptr,nullptr,nullptr);
 }
 
-static bool install9() {
+static bool stage9(RenderEdits& edits) {
     auto site = reinterpret_cast<BYTE*>(base+0x3fe0c);
     // Original Present passes four null arguments and the device in EAX.
     if (memcmp(site,"\x8b\x51\x44\x53\x53\x53\x53\x50\xff\xd2",10)) return false;
     BYTE code[] = {0x50,0xe8,0,0,0,0,0x90,0x90,0x90,0x90};
     DWORD offset = DWORD(uintptr_t(present9)-uintptr_t(site+6));
     memcpy(code+2,&offset,4);
-    DWORD old, unused;
-    if (!VirtualProtect(site,sizeof code,PAGE_EXECUTE_READWRITE,&old)) return false;
-    memcpy(site,code,sizeof code);
-    FlushInstructionCache(GetCurrentProcess(),site,sizeof code);
-    VirtualProtect(site,sizeof code,old,&unused);
-    return true;
+    return edits.add(site,code);
 }
 
 // Use the engine's live r.vsync value. The renderer caches this bit at startup.
@@ -81,31 +77,21 @@ static HRESULT WINAPI present(IDXGISwapChain* chain, UINT interval, UINT flags) 
     return chain->Present(interval,flags);
 }
 
-static bool install(bool windowed, UINT hz) {
+static bool stage(RenderEdits& edits, bool windowed, UINT hz) {
     base = uintptr_t(GetModuleHandleW(nullptr));
-    if (!install9()) record("DX9 window polling unavailable");
+    if (!stage9(edits)) record("DX9 window polling unavailable");
     auto make = reinterpret_cast<BYTE*>(base+0x453ed);
     auto draw = reinterpret_cast<BYTE*>(base+0x43d39);
     if (memcmp(make,"\xe8\xe3\x80\x1c\x00",5) || memcmp(draw,"\x8b\x41\x20\xff\xd0",5)) return false;
     createOriginal = reinterpret_cast<decltype(createOriginal)>(base+0x20d4d5);
     borderless = windowed;
     refresh = hz;
-    DWORD oldMake, oldDraw, unused;
-    if (!VirtualProtect(make,5,PAGE_EXECUTE_READWRITE,&oldMake)) return false;
-    if (!VirtualProtect(draw,5,PAGE_EXECUTE_READWRITE,&oldDraw)) {
-        VirtualProtect(make,5,oldMake,&unused);
-        return false;
-    }
-    auto redirect = [](BYTE* site, uintptr_t target) {
+    auto redirect = [&edits](BYTE* site, uintptr_t target) {
+        BYTE code[5] = {0xe8};
         DWORD offset = DWORD(target-uintptr_t(site+5));
-        site[0] = 0xe8;
-        memcpy(site+1,&offset,4);
-        FlushInstructionCache(GetCurrentProcess(),site,5);
+        memcpy(code+1,&offset,4);
+        return edits.add(site,code);
     };
-    redirect(make,uintptr_t(create));
-    redirect(draw,uintptr_t(present));
-    VirtualProtect(draw,5,oldDraw,&unused);
-    VirtualProtect(make,5,oldMake,&unused);
-    return true;
+    return redirect(make,uintptr_t(create)) && redirect(draw,uintptr_t(present));
 }
 }

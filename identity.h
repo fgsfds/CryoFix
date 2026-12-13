@@ -4,6 +4,17 @@
 #include <stdio.h>
 #include <string.h>
 
+// Windows returns an untyped function address. Keep the signature at the
+// destination and use the same conversion for all dynamically loaded APIs.
+template<class T>
+inline T loadProc(HMODULE module, const char* name) {
+    FARPROC address = GetProcAddress(module,name);
+    T result;
+    static_assert(sizeof result == sizeof address);
+    memcpy(&result,&address,sizeof result);
+    return result;
+}
+
 constexpr char steam[] = "91f52120b53cfa789d63b26ed68cd2dbf3f8ac8ad825f4ddf7d730efa8779b43";
 constexpr char steamLaa[] = "0d0bff0be350dfb47f233d63d2271bc0fcc33d3107bf94df86c90a8b6cd29337";
 constexpr char steamUnpacked[] = "fd29b35b26170c61b2f575bce1eaf66931800378e08dde6e729904362b3036db";

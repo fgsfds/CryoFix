@@ -36,16 +36,21 @@ static void ensureConfiguration() {
 }
 #endif
 
+static bool resolvePath(LPCSTR name, wchar_t (&full)[MAX_PATH]) {
+    wchar_t relative[MAX_PATH];
+    if (!MultiByteToWideChar(CP_ACP,0,name,-1,relative,MAX_PATH)) return false;
+    DWORD n = GetFullPathNameW(relative,MAX_PATH,full,nullptr);
+    return n && n < MAX_PATH;
+}
+
 static Config* lookup(LPCSTR name) {
     if (!name) return nullptr;
     const char* ext = strrchr(name, '.');
     if (!ext || (_stricmp(ext, ".cfg") && _stricmp(ext, ".s"))) return nullptr;
     InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
     if (!recognized) return nullptr;
-    wchar_t relative[MAX_PATH], full[MAX_PATH];
-    if (!MultiByteToWideChar(CP_ACP, 0, name, -1, relative, MAX_PATH)) return nullptr;
-    DWORD n = GetFullPathNameW(relative, MAX_PATH, full, nullptr);
-    if (!n || n >= MAX_PATH) return nullptr;
+    wchar_t full[MAX_PATH];
+    if (!resolvePath(name,full)) return nullptr;
     for (auto f : targets)
         if (f && !_wcsicmp(full, f->full)) return f;
     return nullptr;
@@ -79,16 +84,18 @@ struct ReaderGuard {
 static HANDLE WINAPI gameOpen(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
                               DWORD mode, DWORD flags, HANDLE tpl) {
     auto file = lookup(name);
-    if (file == &video && (mode != OPEN_EXISTING || (access & (GENERIC_WRITE | GENERIC_ALL | DELETE))))
+    constexpr DWORD writes = GENERIC_WRITE | GENERIC_ALL | DELETE | FILE_WRITE_DATA |
+                            FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES;
+    if (file == &video && (mode != OPEN_EXISTING || (access & writes) || (flags & FILE_FLAG_DELETE_ON_CLOSE)))
         return CreateFileW(profile, access, share, sa, mode, flags, tpl);
     bool sync = access == GENERIC_READ && mode == OPEN_EXISTING && !(flags & FILE_FLAG_OVERLAPPED);
     bool atlas = false;
-    const char* leaf = name ? strrchr(name,'\\') : nullptr;
-    if (sync && leaf && !_stricmp(leaf+1,"cryofix_ice.dds") && ready && ice::enabled) {
-        wchar_t relative[MAX_PATH], full[MAX_PATH];
-        if (MultiByteToWideChar(CP_ACP,0,name,-1,relative,MAX_PATH)) {
-            DWORD n = GetFullPathNameW(relative,MAX_PATH,full,nullptr);
-            atlas = n && n < MAX_PATH && !_wcsicmp(full,ice::path);
+    if (sync && name && ready && ice::enabled && !(flags & FILE_FLAG_DELETE_ON_CLOSE)) {
+        const char* leaf = strrchr(name,'\\');
+        if (!leaf) leaf = strrchr(name,'/');
+        if (leaf && !_stricmp(leaf+1,"cryofix_ice.dds")) {
+            wchar_t full[MAX_PATH];
+            atlas = resolvePath(name,full) && !_wcsicmp(full,ice::path);
         }
     }
     HANDLE h = atlas ? CreateFileW(ice::backing, access, share, sa, mode, flags, tpl)

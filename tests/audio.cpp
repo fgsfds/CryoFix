@@ -6,6 +6,10 @@ static void record(const char*) {}
 static void ensureConfiguration() {}
 #include "../audio.h"
 
+static int WINAPI fakeVersion(void*, unsigned* value) { *value=0x41809; return 0; }
+static int selections;
+static int WINAPI fakeOutput(void*,int) { ++selections; return 0; }
+
 int main() {
     using namespace audio;
     float in[]{1,2,3,4,5,6}, out[8]{};
@@ -21,5 +25,18 @@ int main() {
     Stream stream;
     stream.close();
     if (listening || queue.count) return 5;
+    queue.count=capacity;
+    if (queue.pop(out,2,capacity+2)!=2) return 9;
+    queue.clear();
+    version=fakeVersion;
+    setOutput=fakeOutput;
+    unsigned value{};
+    initialized=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    if (!initialized) return 6;
+    signalStartup(false);
+    if (start(&stream,&value) || selections || mixer) return 7;
+    signalStartup(true);
+    if (start(&stream,&value) || selections!=1 || mixer!=&stream) return 8;
+    CloseHandle(initialized);
     puts("Audio queue, stereo passthrough and disconnect checks passed");
 }

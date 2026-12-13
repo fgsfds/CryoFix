@@ -11,7 +11,8 @@ void record(const char* message) { puts(message); }
 
 // Exercise the same virtual-file readers on machines without the game.
 static bool prepareFixture() {
-    static Config fixture{L"fixture.cfg"};
+    auto& fixture = video;
+    fixture.path = L"fixture.cfg";
     swprintf(fixture.full,MAX_PATH,L"%ls%ls",folder,fixture.path);
     if (!fixture.read(fixture.full)) return false;
     Setting settings[] = {{"@v.sx","2560",0},{"@v.sy","1440",0}};
@@ -24,7 +25,9 @@ static bool prepareFixture() {
 
 static bool testGauges() {
     static BYTE site[] = {0xd9,0x1c,0x24, 0xd9,0x04,0x24, 0xd9,0xc0, 0xd9,0xe8, 0xde,0xf1};
-    if (!correctProjection(site,.75f) || correctProjection(site,.5f)) return false;
+    RenderEdits edits;
+    if (!stageHud(edits,site,.75f) || site[0]!=0xd9 || site[1]!=0x1c ||
+        !edits.apply() || stageHud(edits,site,.5f)) return false;
     float* scaleAddress;
     memcpy(&scaleAddress,site+2,sizeof scaleAddress);
     if (site[0]!=0xd9 || site[1]!=0x05 || site[6]!=0xd8 || site[7]!=0xf1 ||
@@ -83,13 +86,15 @@ static bool testWorld() {
 
     static BYTE image[0x2d6a60];
     BYTE* site = image + 0x1361d5;
-    if (world::install(image,2)) return false;
+    RenderEdits edits;
+    if (world::stage(edits,image,2)) return false;
     auto angle = reinterpret_cast<float*>(image + 0x2d6a5c);
     BYTE* half = image + 0x27a160;
     site[0]=0xd9; site[1]=5; site[6]=0xdc; site[7]=0x0d;
     memcpy(site+2,&angle,4);
     memcpy(site+8,&half,4);
-    if (!world::install(image,4./3) || world::install(image,4./3)) return false;
+    if (!world::stage(edits,image,4./3) || site[0]!=0xd9 || !edits.apply() ||
+        world::stage(edits,image,4./3)) return false;
     DWORD offset;
     memcpy(&offset,site+7,4);
     if (site[0]!=0xff || site[1]!=0x35 || site[6]!=0xe8 ||
@@ -121,7 +126,28 @@ static bool testIce() {
     return true;
 }
 
+static bool testFailures() {
+    // The second page is inaccessible. The first edit must never become live.
+    static BYTE site[] = {1,2};
+    const BYTE code[] = {3,4};
+    RenderEdits edits;
+    if (!edits.add(site,code) || !edits.add(nullptr,code) || edits.apply() ||
+        site[0]!=1 || site[1]!=2) return false;
+
+    static Config cfg{L"test"};
+    const char* malformed[] = {"x = .", "x = --1", "x = 1..2", "x = 2-1", "x = 1\nx = 2"};
+    for (auto line : malformed) {
+        strcpy(cfg.source,line);
+        Setting value{"x","10",0};
+        if (cfg.edit(&value,1)) return false;
+    }
+    strcpy(cfg.source,"x = -0.5 // comment\r\n");
+    Setting value{"x","10",0};
+    return cfg.edit(&value,1) && !strcmp(cfg.output,"x = 10 // comment\r\n");
+}
+
 int main(int argc, char** argv) {
+    if (!testFailures()) return 17;
     if (!testIce()) return 16;
     if (!testWorld()) return 15;
     if (!testLoading()) return 14;
@@ -136,6 +162,14 @@ int main(int argc, char** argv) {
     // Use the same readers as the DLL without modifying the test process imports.
     InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
     recognized = ready = true;
+    if (fixture) {
+        swprintf(profile,MAX_PATH,L"%lswrite-check.cfg",folder);
+        // Opening for append must target the profile even without GENERIC_WRITE.
+        HANDLE write = gameOpen("fixture.cfg",FILE_APPEND_DATA,FILE_SHARE_READ,nullptr,
+                                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (write != INVALID_HANDLE_VALUE) { gameClose(write); return 18; }
+        if (GetLastError()!=ERROR_FILE_NOT_FOUND) return 19;
+    }
     for (auto file : targets) {
         if (!file || !file->length) continue;
         char path[MAX_PATH];

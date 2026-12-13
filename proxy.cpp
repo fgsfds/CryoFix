@@ -167,7 +167,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     if (!size || size > MAX_PATH - 16) return TRUE;
     wcscat(system, L"\\dinput8.dll");
     auto input = LoadLibraryExW(system, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (input) factory = reinterpret_cast<Factory>(GetProcAddress(input, "DirectInput8Create"));
+    if (input) factory = loadProc<Factory>(input, "DirectInput8Create");
     wchar_t exe[MAX_PATH];
     DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (!length || length >= MAX_PATH) return TRUE;
@@ -204,7 +204,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     }
     if (GetPrivateProfileIntW(L"Diagnostics", L"EnableCrashDumps", 1, ini) == 1) {
         auto dbg = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (dbg) writeDump = reinterpret_cast<decltype(writeDump)>(GetProcAddress(dbg, "MiniDumpWriteDump"));
+        if (dbg) writeDump = loadProc<decltype(writeDump)>(dbg, "MiniDumpWriteDump");
         // The exception filter remains installed until process exit.
         HMODULE self;
         if (writeDump && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |

@@ -138,12 +138,14 @@ static bool prepare(const wchar_t* root, double ui) {
     swprintf(path,MAX_PATH,L"%ls%ls",root,name);
     swprintf(backing,MAX_PATH,L"%ls%ls",root,source);
     char hash[65]{};
-    if (!fingerprint(backing,hash) || strcmp(hash,"7885be29a5e6f6f25b48dd9fedcf63d02c1b1986564eb6456fa74edc005b9a76")) return false;
     HANDLE h = CreateFileW(backing,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD bytes;
     constexpr DWORD originalSize=128+256*256*sizeof(Block);
-    bool ok = ReadFile(h,&atlas,originalSize,&bytes,nullptr) && bytes == originalSize;
+    bool ok = GetFileSize(h,nullptr) == originalSize &&
+              ReadFile(h,&atlas,originalSize,&bytes,nullptr) && bytes == originalSize &&
+              digestBytes(reinterpret_cast<const BYTE*>(&atlas),bytes,hash) &&
+              !strcmp(hash,"7885be29a5e6f6f25b48dd9fedcf63d02c1b1986564eb6456fa74edc005b9a76");
     CloseHandle(h);
     if (ok) generate(ui);
     return ok;
