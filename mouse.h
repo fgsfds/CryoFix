@@ -1,5 +1,6 @@
 #pragma once
 #include "raw.h"
+#include "menu.h"
 
 template<class T, class Derived>
 struct InputProxy : T {
@@ -67,7 +68,8 @@ struct Mouse final : InputProxy<IDirectInputDevice8A, Mouse> {
                 raw::start(window);
                 listening = true;
             }
-            raw::poll(*static_cast<DIMOUSESTATE2*>(data));
+            auto& state = *static_cast<DIMOUSESTATE2*>(data);
+            if (raw::poll(state)) menu::update(window, state);
         }
         return hr;
     }

@@ -94,7 +94,7 @@ void start(HWND window) {
     record("Raw mouse unavailable, using DirectInput");
 }
 
-void poll(DIMOUSESTATE2& state) {
+bool poll(DIMOUSESTATE2& state) {
     HWND foreground = GetForegroundWindow();
     AcquireSRWLockExclusive(&lock);
     // Fall back if a driver or overlay redirects raw input after acquisition.
@@ -108,5 +108,6 @@ void poll(DIMOUSESTATE2& state) {
         reported = true;
         record("Raw relative mouse counts delivered");
     }
+    return used;
 }
 }

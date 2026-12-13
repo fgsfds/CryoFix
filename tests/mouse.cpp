@@ -5,6 +5,7 @@
 
 void record(const char*) {}
 #include "../raw.h"
+#include "../menu.h"
 
 int main() {
     Motion motion;
@@ -37,5 +38,20 @@ int main() {
     raw::motion.push(packet);
     raw::stop();
     if (raw::motion.read(state)) return 8;
-    puts("Raw mouse checks passed");
+    float x = 512, y = 384;
+    state.lX = state.lY = 15;
+    if (menu::move(state, 0, x, y, 2560, 1440) || state.lX != 15 || state.lY != 15) return 9;
+    if (!menu::move(state, 1, x, y, 2560, 1440) || x != 518 || y != 392) return 10;
+    if (state.lX || state.lY || state.lZ != -120 || state.rgbButtons[0] != 128) return 11;
+    menu::speed = 200;
+    state.lX = -10;
+    state.lY = 10;
+    if (!menu::move(state, 1, x, y, 1024, 768) || x != 498 || y != 412) return 12;
+    state.lX = LONG_MAX;
+    state.lY = LONG_MIN;
+    if (!menu::move(state, 1, x, y, 1920, 1080) || x != 1024 || y != 0) return 13;
+    state.lX = LONG_MAX;
+    menu::speed = 0;
+    if (menu::move(state, 1, x, y, 1920, 1080) || state.lX != LONG_MAX) return 14;
+    puts("Raw mouse and menu cursor checks passed");
 }
