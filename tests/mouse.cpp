@@ -1,9 +1,11 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <limits.h>
+#include <math.h>
 #include <d3d9.h>
 #include <d3d10.h>
 #include <stdio.h>
+#include <initializer_list>
 
 void record(const char*) {}
 #include "../frame.h"
@@ -13,6 +15,61 @@ void record(const char*) {}
 #include "../renderer.h"
 
 int main() {
+    for (int fps : {60, 120, 144, 165, 220, 240, 360}) {
+        frame::GameTime timer;
+        frame::StartupFade fade;
+        float now = 0, step = 1.f / fps;
+        for (int i = 1; i <= fps * 1800; ++i) {
+            timer.advance(now,step);
+            fade.advance(step,i-1,i==1);
+            float expected = i*2 < fps ? 2.f*i/fps : 1.f;
+            if (fabsf(fade.gain - expected) > 0.00001f) return 40;
+        }
+        if (fabsf(now - 1800.f) > 0.0002f) return 41;
+        fade.advance(step,0,true);
+        if (fade.gain != step*2) return 43;
+        fade.advance(step,27049,true);
+        if (fade.gain != 1.f) return 44;
+        now = 7.f;
+        timer.advance(now,step);
+        if (now != 7.f + step) return 42;
+        for (float scale : {1.f, 0.5f, 0.1f}) {
+            frame::SimulationClock clock;
+            int sum = 0;
+            for (int i = 0; i < fps * 10; ++i) {
+                float seconds = scale / fps;
+                sum += clock.advance(seconds,scale);
+                if (seconds != scale / fps || clock.remainder < 0 || clock.remainder >= 1) return 31;
+            }
+            if (abs(sum - int(scale*10000)) > 1) return 32;
+        }
+    }
+    // Vary render time across a scale change. Zero-ms ticks must carry
+    // into later frames, even when most steps take less than one ms.
+    frame::SimulationClock varying;
+    int elapsed = 0;
+    double expectedMs = 0;
+    for (int i=0; i<10000; ++i) {
+        float scale = (i % 37 < 20) ? 0.1f : 1.f;
+        float seconds = scale / (120 + i % 133);
+        elapsed += varying.advance(seconds,scale);
+        expectedMs += double(seconds) * 1000;
+        if (expectedMs-elapsed < -0.001 || expectedMs-elapsed > 1.001) return 37;
+    }
+    frame::SimulationClock clock;
+    float dt = 0.4f;
+    if (clock.advance(dt,1.f) != 200 || dt != 0.2f) return 33;
+    dt = 0.0002f;
+    if (clock.advance(dt,1.f) != 1 || dt != 0.001f) return 34;
+    frame::Limiter cap;
+    for (UINT fps : {0u, 9u, 1001u, ~0u}) {
+        cap.configure(fps,120000);
+        if (cap.waitTicks(1000) || cap.waitTicks(1100)) return 35;
+    }
+    cap.configure(120,120000);
+    if (cap.waitTicks(1000) || cap.waitTicks(1500) != 500 ||
+        cap.waitTicks(2700) != 300 || cap.waitTicks(9000) ||
+        cap.waitTicks(9800) != 200) return 36;
     renderer::showFPS = true;
     renderer::presented(S_OK,9,0);
     if (!renderer::rate.start) return 26;
@@ -94,5 +151,5 @@ int main() {
     frame::Shortcut key;
     if (key.pressed(true,false) || !key.pressed(true,true) || key.pressed(true,true)
         || key.pressed(false,false) || key.pressed(false,true) || key.pressed(true,true)) return 22;
-    puts("Mouse, menu cursor, frame rate and Alt+F4 checks passed");
+    puts("Simulation clock, frame limiter, mouse, FPS counter and Alt+F4 checks passed");
 }

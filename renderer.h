@@ -9,6 +9,8 @@ static bool borderless;
 static UINT refresh;
 static bool showFPS;
 static frame::Rate rate;
+static frame::Limiter limiter;
+static LARGE_INTEGER frequency;
 static HWND output;
 static latency::Budget budget;
 
@@ -87,6 +89,7 @@ static void presented(HRESULT hr, unsigned api, UINT interval, UINT flags = 0) {
     static ULONGLONG start;
     if (hr != S_OK) {
         rate = {};
+        limiter.deadline = 0;
         return;
     }
     if (api != previousApi || interval != previousInterval) {
@@ -95,6 +98,7 @@ static void presented(HRESULT hr, unsigned api, UINT interval, UINT flags = 0) {
         previousApi = api;
         previousInterval = interval;
         rate = {};
+        limiter.deadline = 0;
         if (api == 9) record("DX9 Present active");
         else record(interval ? "DX10 VSync on" : "DX10 VSync off");
     }
@@ -108,12 +112,26 @@ static void presented(HRESULT hr, unsigned api, UINT interval, UINT flags = 0) {
         }
         ++samples;
     }
-    if (showFPS) {
-        static LARGE_INTEGER frequency{};
-        if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
-        LARGE_INTEGER sample;
-        QueryPerformanceCounter(&sample);
-        rate.tick(sample.QuadPart,frequency.QuadPart);
+    if (!showFPS && !limiter.period) return;
+    if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
+    LARGE_INTEGER sample;
+    QueryPerformanceCounter(&sample);
+    if (showFPS) rate.tick(sample.QuadPart,frequency.QuadPart);
+    if (!limiter.period) return;
+    // Loading redraws the progress bar many times within a single game
+    // tick. Sleeping for each of those draws can greatly extend loading.
+    static DWORD lastTick = ~0u;
+    DWORD tick = *reinterpret_cast<const DWORD*>(base+0x837c524);
+    if (tick == lastTick) {
+        limiter.deadline = 0;
+        return;
+    }
+    lastTick = tick;
+    auto wait = limiter.waitTicks(sample.QuadPart);
+    if (wait > 0) {
+        auto duration = wait * 10000000 / frequency.QuadPart;
+        if (duration && !latency::delay(duration))
+            Sleep(DWORD((duration + latency::millisecond - 1) / latency::millisecond));
     }
 }
 
@@ -138,6 +156,90 @@ static void WINAPI frameWait(DWORD ms) {
     auto remaining = budget.consume();
     if (ms == 1 && (!remaining || latency::delay(remaining))) return;
     Sleep(ms);
+}
+
+static frame::GameTime gameTime;
+static frame::StartupFade startupFade;
+
+static void __cdecl advanceGameTime() {
+    gameTime.advance(*reinterpret_cast<float*>(base+0x837c530),
+                     *reinterpret_cast<const float*>(base+0x837c52c));
+}
+
+// Called with an empty x87 stack, just after the engine stores the
+// time-scaled delta. The forced-FPS override still runs downstream.
+static void WINAPI updateClock(float scale) {
+    static frame::SimulationClock clock;
+    DWORD tick = *reinterpret_cast<const DWORD*>(base+0x837c524);
+    static DWORD nextTick;
+    bool restored = !tick || tick != nextTick;
+    nextTick = tick + 1;
+    if (restored) {
+        clock = {};
+        gameTime = {};
+    }
+    float& seconds = *reinterpret_cast<float*>(base+0x837c52c);
+    *reinterpret_cast<int*>(base+0x837c520) = clock.advance(seconds,scale);
+    startupFade.advance(seconds,tick,restored);
+}
+
+static bool stageClock(RenderEdits& edits) {
+    auto site = reinterpret_cast<BYTE*>(base+0x11a66f);
+    auto pointsTo = [](const BYTE* operand, uintptr_t target) {
+        DWORD address;
+        memcpy(&address,operand,4);
+        return address == target;
+    };
+    if (memcmp(site-10,"\xd8\x4c\x24\x04\xd9\x1d",6) ||
+        !pointsTo(site-4,base+0x837c52c) ||
+        memcmp(site,"\xd9\x05",2) || !pointsTo(site+2,base+0x837c52c) ||
+        memcmp(site+6,"\xd9\xc0\xdd\x05",4) || !pointsTo(site+10,base+0x27c748) ||
+        memcmp(site+26,"\xe8\x12\x3e\x0f\x00",5) ||
+        site[39] != 0xa3 || !pointsTo(site+40,base+0x837c520) ||
+        memcmp(site+71,"\xd9\x05",2) || !pointsTo(site+73,base+0x27a35c) ||
+        memcmp(site+102,"\xdd\xd8\xd9\xee\x8b\x0d",6)) return false;
+
+    // The running millisecond timestamp originally performed another
+    // truncation. Event boundary tests subtract delta_tms from that clock,
+    // so both must advance by the same integer on every tick.
+    auto timestamp = reinterpret_cast<BYTE*>(base+0x11a84a);
+    if (memcmp(timestamp,"\xd9\x44\x24\x14\xe8\x4d\x3c\x0f\x00\x01\x05",11) ||
+        !pointsTo(timestamp+11,base+0x837c51c)) return false;
+    BYTE loadDelta[] = {0xa1,0,0,0,0,0x90,0x90,0x90,0x90};
+    memcpy(loadDelta+1,site+40,4);
+
+    // push [esp+4] (scale), call stdcall, then reconstruct the original
+    // x87 stack: ST(0) = seconds, ST(1) = 1000. Resume at the forced-FPS check.
+    BYTE code[] = {0xff,0x74,0x24,0x04, 0xe8,0,0,0,0,
+                   0xdd,0x05,0,0,0,0, 0xd9,0x05,0,0,0,0, 0xeb,0x51};
+    DWORD offset = DWORD(uintptr_t(updateClock)-uintptr_t(site+9));
+    memcpy(code+5,&offset,4);
+    memcpy(code+11,site+10,4);
+    memcpy(code+17,site+2,4);
+    // Only the unpaused path reaches this addition. Clear the one live
+    // x87 zero for the C++ call, restore it, then reuse the engine's dt load.
+    auto sum = reinterpret_cast<BYTE*>(base+0x11a7ee);
+    if (memcmp(sum-2,"\x7a\x1a\xd9\x05",4) || !pointsTo(sum+2,base+0x837c530) ||
+        memcmp(sum+6,"\xd9\x05",2) || !pointsTo(sum+8,base+0x837c52c) ||
+        memcmp(sum+12,"\xd9\xc0\xde\xc2\xd9\xc9\xd9\x1d",8) ||
+        !pointsTo(sum+20,base+0x837c530) || memcmp(sum+24,"\xeb\x06\xd9\x05",4) ||
+        !pointsTo(sum+28,base+0x837c52c)) return false;
+    BYTE accumulate[] = {0xdd,0xd8,0xe8,0,0,0,0,0xd9,0xee,0xeb,0x0f};
+    offset = DWORD(uintptr_t(advanceGameTime)-uintptr_t(sum+7));
+    memcpy(accumulate+3,&offset,4);
+
+    // Replace only the initial Takt / 30 factor, before the engine applies
+    // the master volume, scripted audio_volume_factor and mixer update.
+    auto fade = reinterpret_cast<BYTE*>(base+0x135021);
+    if (memcmp(fade,"\xdb\x05",2) || !pointsTo(fade+2,base+0x837c524) ||
+        memcmp(fade+6,"\xdc\x35",2) || !pointsTo(fade+8,base+0x27c9d8) ||
+        memcmp(fade+12,"\xd9\x1c\x24",3)) return false;
+    BYTE gain[] = {0xd9,0x05,0,0,0,0,0xeb,0x04};
+    float* value = &startupFade.gain;
+    memcpy(gain+2,&value,4);
+    if (!edits.fits(4)) return false;
+    return edits.add(site,code) && edits.add(timestamp,loadDelta) &&
+           edits.add(sum,accumulate) && edits.add(fade,gain);
 }
 
 static bool stageTimer(RenderEdits& edits) {
@@ -180,6 +282,10 @@ static HRESULT WINAPI present10(IDXGISwapChain* chain, UINT interval, UINT flags
 
 inline bool stage(RenderEdits& edits, bool windowed, UINT hz, const wchar_t* ini) {
     base = uintptr_t(GetModuleHandleW(nullptr));
+    QueryPerformanceFrequency(&frequency);
+    limiter.configure(GetPrivateProfileIntW(L"Display",L"FPSLimit",0,ini),frequency.QuadPart);
+    if (!stageClock(edits)) record("Simulation clock correction unavailable");
+    else record("Simulation clock correction active");
     if (!stageTimer(edits))
         record("Frame timing correction unavailable");
     if (!stage9(edits)) record("DX9 window polling unavailable");

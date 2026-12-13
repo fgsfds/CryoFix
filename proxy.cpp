@@ -50,7 +50,7 @@ void record(const char* message) {
 void applyLAAPatch(const wchar_t* exe, const wchar_t* ini, const char* hash) {
     laa::WaitForPreviousInstance();
     UINT mode = laa::PatchMode(GetPrivateProfileIntW(L"Compatibility", L"CheckLAAPatch", 1, ini));
-    if (!mode || (strcmp(hash,steam) && strcmp(hash,steamUnpacked))) return;
+    if (!mode || !laaTarget(hash)) return;
     switch (laa::PerformLAAPatch(exe, mode == 1)) {
     case laa::PatchResult::Declined:
         if (!WritePrivateProfileStringW(L"Compatibility",L"CheckLAAPatch",L"0",ini))
@@ -59,7 +59,7 @@ void applyLAAPatch(const wchar_t* exe, const wchar_t* ini, const char* hash) {
     case laa::PatchResult::Patched:
         record("LAA patch verified and installed, restarting");
         if (!laa::StartNewInstance(exe))
-            laa::ShowError(L"Patched successfully. Restart Cryostasis through Steam.");
+            laa::ShowError(L"Patched successfully. Restart Cryostasis.");
         ExitProcess(0);
     case laa::PatchResult::Failed:
         record("LAA patch failed");
@@ -172,7 +172,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (!length || length >= MAX_PATH) return TRUE;
     auto name = wcsrchr(exe, L'\\');
-    if (!name || _wcsicmp(name + 1, L"Cryostasis.exe") || name - exe > MAX_PATH - 64) return TRUE;
+    if (!name || !gameFilename(name + 1) || name - exe > MAX_PATH - 64) return TRUE;
     wcsncpy(folder, exe, name - exe + 1);
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
@@ -182,7 +182,8 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
     record(*hash ? hash : "SHA-256 unavailable");
-    record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
+    record(!known ? "Unknown build, diagnostics only" :
+           isGog(hash) ? "GOG build recognized" : "Steam build recognized");
     if (known) applyLAAPatch(exe, ini, hash);
     rawEnabled = known && GetPrivateProfileIntW(L"Input", L"RawMouseInput", 1, ini) == 1;
     HMODULE pinned;

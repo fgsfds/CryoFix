@@ -6,15 +6,17 @@ struct RenderEdits {
     struct Edit {
         BYTE* site;
         DWORD length, protection;
-        BYTE code[12];
+        BYTE code[24];
     };
-    Edit edits[8]{}; // DX9 Present, DX10 create/present, timer, HUD, world and two debug overlay calls
+    Edit edits[12]{}; // DX9 Present, DX10 create/present, timer, three clock sites, audio fade, HUD, world and two debug overlay calls
     unsigned count{};
+
+    bool fits(unsigned n) const { return n <= sizeof edits / sizeof *edits - count; }
 
     template<size_t N>
     bool add(BYTE* site, const BYTE (&code)[N]) {
         static_assert(N <= sizeof(Edit::code));
-        if (count == sizeof edits / sizeof *edits) return false;
+        if (!fits(1)) return false;
         auto& edit = edits[count++];
         edit.site = site;
         edit.length = N;

@@ -187,7 +187,9 @@ static BOOL WINAPI gameRead(HANDLE h, void* buffer, DWORD request, DWORD* bytes,
 [[maybe_unused]] static bool bindGameFiles() {
     wchar_t path[MAX_PATH];
     DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (!n || n >= MAX_PATH || n < 15 || _wcsicmp(path+n-15, L"\\Cryostasis.exe")) return false;
+    if (!n || n >= MAX_PATH) return false;
+    auto name = wcsrchr(path,L'\\');
+    if (!name || !gameFilename(name+1)) return false;
     auto base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
     if (nt->FileHeader.TimeDateStamp != 0x49f72584 || (nt->OptionalHeader.SizeOfImage != 0x84cc000 &&

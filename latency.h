@@ -20,7 +20,7 @@ static bool delay(LONGLONG duration) {
     LARGE_INTEGER due{};
     due.QuadPart = -duration;
     return timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE)
-        && WaitForSingleObject(timer,5) == WAIT_OBJECT_0;
+        && WaitForSingleObject(timer,DWORD(duration / millisecond) + 5) == WAIT_OBJECT_0;
 }
 
 // Classic D3D9 lacks DXGI's queue limit. Mark the end of the GPU work,

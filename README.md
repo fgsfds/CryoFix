@@ -13,7 +13,7 @@ A Windows patch for **Cryostasis: Sleep of Reason**. It adds widescreen and ultr
 
 ## Install
 
-CryoFix targets the **English Steam version** on Windows. Keep the original game scripts and legacy PhysX runtime installed.
+CryoFix supports the verified **English Steam and GOG executables** on Windows. Keep the original game scripts and legacy PhysX runtime installed.
 
 <details>
 <summary>Upgrading from CryoFixDisplay.exe (0.5.4 or earlier)</summary>
@@ -24,9 +24,11 @@ To keep your latest controls and audio settings, copy your backed-up `config.cfg
 
 </details>
 
-1. Close the game. In Steam, right-click **Cryostasis** and select **Manage → Browse local files**.
+1. Close the game and open its installation folder. In Steam, right-click **Cryostasis** and select **Manage → Browse local files**.
 2. Extract `dinput8.dll` and `CryoFix.ini` from the ZIP into the folder containing `Cryostasis.exe`. If another mod uses `dinput8.dll`, back it up first.
-3. Launch the game through Steam. By default, CryoFix uses your desktop resolution in a borderless window.
+3. Launch the original Steam build through Steam or start the GOG build normally. By default, CryoFix uses your desktop resolution in a borderless window.
+
+You can keep `Cryostasis.exe`, `Cryostasis_laa.exe` and `Cryostasis_gog.exe` side by side. They share one INI and preferences file. CryoFix checks each executable by SHA-256 before enabling fixes.
 
 **Updating from a recent version?** Replace only `dinput8.dll` to keep your settings.
 
@@ -38,7 +40,7 @@ To keep your latest controls and audio settings, copy your backed-up `config.cfg
 
 On 64-bit Windows, Large Address Aware (LAA) lets the game use up to 4 GiB of address space. This can help with crashes caused by low memory.
 
-CryoFix backs up the original as `Cryostasis.exe.bak` or a numbered backup, removes the Steam wrapper if present, enables LAA, and restarts the game. Keep the backup for [uninstalling](#uninstall).
+CryoFix backs up the original by appending `.bak` or a numbered suffix to its filename, removes the Steam wrapper if present, enables LAA, and restarts the game. Keep the backup for [uninstalling](#uninstall).
 
 Declining turns off future prompts. Set `CheckLAAPatch=1` to ask again. The value `2` applies the patch without asking.
 
@@ -53,6 +55,7 @@ Declining turns off future prompts. Set `CheckLAAPatch=1` to ask again. The valu
 - **Widescreen** — See more to the sides while keeping the same vertical view. The diary keeps its proportions, the heat gauge stays round, and movies fit the screen.
 - **Input latency** — DirectX 9 uses part of the game’s existing pause to let the GPU catch up. DirectX 10 requests a one-frame render queue. Both work with raw mouse input on or off.
 - **DirectX 10** — Shader Model 4 uses your desktop refresh rate instead of requesting 60 Hz. Apply VSync changes separately in **Options** to avoid restarting the renderer.
+- **Game timing** — CryoFix reduces clock drift during long sessions and preserves sub-millisecond steps in slow motion. Higher frame rates no longer shorten the initial audio fade or rush the first player snapshot.
 - **Frame rate** — A more precise timer prevents the game’s 1 ms pause from stretching to a full frame on some PCs. On DirectX 9 and 10, the upper-left counter shows frames per second, updated twice a second.
 - **Alt+F4** — Closes the game while it has focus. Save first.
 - **Mouse** — Raw movement works without added acceleration. The menu cursor follows Windows pointer speed independently of gameplay sensitivity.
@@ -68,6 +71,7 @@ Edit [`CryoFix.ini`](CryoFix.ini) with the game closed. Changes take effect on t
 | Use my desktop resolution | `[Display]` | Set `Resolution=0`. |
 | Use a specific resolution | `[Display]` | Set `Resolution=3440x1440`, for example. |
 | Use exclusive fullscreen | `[Display]` | Set `Borderless=0`. |
+| Limit the frame rate | `[Display]` | Set `FPSLimit=120` for 120 FPS. Use 10–1000 or `0` for no cap. VSync can still limit FPS. Repeated loading-screen draws are exempt. |
 | Hide the FPS counter | `[Display]` | Set `ShowFPS=0`. |
 | See the startup logos | `[Display]` | Set `SkipLogos=0`. |
 | Change the field of view | `[Widescreen]` | Adjust `BaseFOV` from 50 to 110. The default is 80 at 4:3. |
@@ -120,7 +124,7 @@ Under `[Diagnostics]`, use `EnableLogging=0` to stop logging or `EnableCrashDump
 
 Close the game and remove CryoFix’s `dinput8.dll`. Restore any DLL you backed up. Keep `CryoFix.ini` and `CryoFix.user.cfg` if you plan to reinstall.
 
-**If you applied the 4 GB patch**, removing the DLL leaves the executable patched. Restore the matching backup as `Cryostasis.exe` or verify the game files in Steam.
+**If you applied the 4 GB patch**, removing the DLL leaves the executable patched. Restore the matching backup under its original filename or verify the game files in your store client.
 
 ## Building from source
 

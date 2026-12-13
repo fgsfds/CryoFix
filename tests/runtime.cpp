@@ -194,6 +194,14 @@ int main(int argc, char** argv) {
             gameSeek(b, -2, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER) return 6;
         if (!gameClose(a) || !gameClose(b) || activeReaders) return 7;
     }
+    if (scripts[GameRun].length) {
+        const char* script = scripts[GameRun].output;
+        const char* snapshot = strstr(script,"call start_save_player_state");
+        const char* gate = strstr(script,"if (cryo_start_time = 0)");
+        const char* autosave = strstr(script,"if (new_game=0) call AutoSave");
+        if (!snapshot || !gate || !autosave || gate >= autosave || autosave >= snapshot ||
+            !strstr(script,"cryo_start_time >= 0.266666")) return 41;
+    }
     if (scripts[Menu].length) {
         const char* init = strstr(scripts[Menu].output, "if (first_time_run)");
         const char* cursor = strstr(scripts[Menu].output, "mouse_pos_x = 512");

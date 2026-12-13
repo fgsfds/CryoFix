@@ -139,8 +139,33 @@ static int dialogTest() {
 int main(int argc, char** argv) {
     if (argc==2 && !strcmp(argv[1],"--dialog")) return dialogTest();
     if (argc==2 && !strcmp(argv[1],"--probe")) return probe();
-    char err[256]{};
+    if (argc == 2 && !strcmp(argv[1],"--gog")) {
+        // Optional integration check. Read the installed file without writing it.
+        std::vector<uint8_t> input, output, again;
+        if (!laa::ReadBinaryFile(L"cryostasis_gog.exe",input) ||
+            !laa::PreparePatch(input,output) || output.size()!=input.size() ||
+            laa::PreparePatch(output,again)) return 37;
+        size_t changed = 0;
+        for (size_t i=0; i<input.size(); ++i) {
+            if (input[i] == output[i]) continue;
+            if ((input[i] ^ output[i]) != IMAGE_FILE_LARGE_ADDRESS_AWARE) return 38;
+            ++changed;
+        }
+        if (changed!=1) return 39;
+        puts("GOG in-memory LAA conversion verified");
+        return 0;
+    }
 
+    if (!gameFilename(L"Cryostasis.exe") || !gameFilename(L"CRYOSTASIS_LAA.EXE") ||
+        !gameFilename(L"cryostasis_gog.exe") || gameFilename(L"OtherCryostasis.exe") ||
+        gameFilename(L"Cryostasis.exe.bak")) return 34;
+    for (auto hash : {steam,steamLaa,steamUnpacked,steamUnpackedLaa,gog,gogLaa})
+        if (!supported(hash)) return 35;
+    if (supported("unknown") || laaTarget("unknown") || laaTarget(steamUnpackedLaa) ||
+        laaTarget(gogLaa) || laaTarget(steamLaa) || laaTarget(steam) != steamUnpackedLaa ||
+        laaTarget(steamUnpacked) != steamUnpackedLaa || laaTarget(gog) != gogLaa) return 36;
+
+    char err[256]{};
     // 1. Validate error handling on invalid buffers
     std::vector<uint8_t> tiny(10, 0);
     laa::PEFile tinyPe(tiny);

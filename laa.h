@@ -585,8 +585,9 @@ inline bool ReplaceExecutable(const std::wstring& exePath, const std::vector<uin
 
 inline bool PreparePatch(const std::vector<uint8_t>& original, std::vector<uint8_t>& output) {
     char hash[65]{}, error[256]{};
-    if (!digestBytes(original.data(),original.size(),hash) ||
-        (strcmp(hash,steam) && strcmp(hash,steamUnpacked))) return false;
+    if (!digestBytes(original.data(),original.size(),hash)) return false;
+    const char* target = laaTarget(hash);
+    if (!target) return false;
     auto bytes = original;
     PEFile image(bytes);
     if (!image.Validate(error,sizeof error)) return false;
@@ -594,7 +595,7 @@ inline bool PreparePatch(const std::vector<uint8_t>& original, std::vector<uint8
     image.ClearChecksum();
     if (!strcmp(hash,steam) && !RemoveSteamStub(image)) return false;
     if (!image.Validate(error,sizeof error) || !image.IsLAAEnabled() ||
-        !digestBytes(bytes.data(),bytes.size(),hash) || strcmp(hash,steamUnpackedLaa)) return false;
+        !digestBytes(bytes.data(),bytes.size(),hash) || strcmp(hash,target)) return false;
     output.swap(bytes);
     return true;
 }
@@ -660,11 +661,14 @@ inline PatchResult PerformLAAPatch(const wchar_t* path, bool confirm) {
         ShowError(L"The input or output executable failed verification. No files changed.");
         return PatchResult::Failed;
     }
-    if (confirm && Prompt(
-            L"Enable Large Address Aware for Cryostasis?\n\n"
-            L"This modifies Cryostasis.exe, removes the Steam wrapper if present, "
+    const wchar_t* name = wcsrchr(path,L'\\');
+    std::wstring question = L"Enable Large Address Aware for ";
+    question += name ? name+1 : path;
+    question += L"?\n\n"
+            L"This modifies the selected executable, removes the Steam wrapper if present, "
             L"and saves the original as .bak or .bakN. The game will restart.\n\n"
-            L"Choose No to disable this prompt in CryoFix.ini.",
+            L"Choose No to disable this prompt in CryoFix.ini.";
+    if (confirm && Prompt(question.c_str(),
             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES)
         return PatchResult::Declined;
     std::wstring backup, error;

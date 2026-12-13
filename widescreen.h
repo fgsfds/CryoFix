@@ -4,7 +4,7 @@
 
 // This manifest describes the English Steam scripts. Generate from verified
 // originals on each run so applying twice never scales coordinates twice.
-enum Script { Chronos, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Gauges, Count };
+enum Script { Chronos, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Gauges, GameRun, Count };
 #define SCRIPT(path, hash) {L"Data\\" path, hash}
 static Config scripts[] = {
     SCRIPT(L"Areas\\BIOS90\\Scripts\\chronos.cfg", "232753f7c4e11808c3d924200bbf2444a16dd78de167300a73a41cc60413b40b"),
@@ -18,6 +18,7 @@ static Config scripts[] = {
     SCRIPT(L"Scripts\\gui\\showevent.cfg", "583f7d13946a780d8934c16bf8097a675f9f56c5d83e7619ffe9f3f5f5299b52"),
     SCRIPT(L"Scripts\\gui\\video.cfg", "783812a48d9c3e2bdbadb1f88ecda9d247c0f8f1a94b5a51fddccc8c2d1c67c2"),
     SCRIPT(L"Scripts\\gui\\showweapon.cfg", "65db9a47132e8f6393771c5e3311f0e53b2b7b5ccfeea8edf991027421d5585f"),
+    SCRIPT(L"Scripts\\game\\game.s", "e68277135b3fdb4334b1a88ae048d7b6e7c6466c44587a0269997e723112b3fa"),
 };
 #undef SCRIPT
 static_assert(sizeof scripts / sizeof *scripts == Count);
@@ -49,6 +50,27 @@ static bool append(Config& file, const char* fmt, ...) {
 static bool renderLine(Config& file, Script id, int number, const char* raw, const Layout& l) {
     const char* s = raw + strspn(raw, " \t");
     if (!strncmp(s, "//", 2)) return append(file, "%s", raw);
+    if (id == GameRun) {
+        // Preserve the 16-update minimum on slow PCs. A zero timer after
+        // tick 16 means the snapshot is complete or a later save was loaded.
+        if (number == 101) return append(file,"float cryo_start_time\r\n%s",raw);
+        if (number == 145) return append(file,
+            "   if (Takt <= 1) cryo_start_time = 0\r\n"
+            "   if (Takt <= 16) cryo_start_time += delta_t\r\n"
+            "   if (Takt > 16)\r\n"
+            "   if (cryo_start_time > 0) cryo_start_time += delta_t\r\n"
+            "   if (AutoSaveAvailable = 0)\r\n"
+            "   if (Takt > 16)\r\n"
+            "   if (cryo_start_time = 0)\r\n"
+            "   {\r\n"
+            "      if (new_game=0) call AutoSave\r\n"
+            "   }\r\n"
+            "   if (Takt >= 16)\r\n"
+            "   if (cryo_start_time >= 0.266666)\r\n");
+        if (number == 147) return append(file,"%s      cryo_start_time = 0\r\n",raw);
+        if (number >= 150 && number <= 154) return true;
+        return append(file,"%s",raw);
+    }
     // Menu_Main's first_time_run block runs once, before the first hit test.
     // The software cursor always uses the game's 1024 x 768 coordinate space.
     if (id == Menu && number == 966)
