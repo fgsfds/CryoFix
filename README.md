@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.0** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.1** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -85,6 +85,12 @@ The following settings affect the **menu only**. They require raw input.
 | `LowLatencyMenu` | `1` | In focused Direct3D 9 menus, briefly waits for earlier GPU work before sampling movement. Keeps the game-drawn cursor and your VSync setting. |
 
 The latency option uses a high-resolution timer and a 5 ms polling budget. It falls back after eight consecutive timeouts or a query failure. If the menu stutters, try `LowLatencyMenu=0`. Input timing was tested at 120 Hz. End-to-end display latency has not been measured.
+
+### Switching headphones while playing
+
+**`FollowDefaultDevice=1`** under `[Audio]` keeps the game mixing even if you launch without a playback device. Connect your headphones and select them as the default output in Windows. CryoFix checks the default twice a second and discards audio while disconnected, so playback resumes at the current point. Bluetooth pairing can take longer.
+
+This uses the original FMOD event system with a buffered stereo output through Windows shared mode. It can add latency. For the original output or surround sound, set `FollowDefaultDevice=0` and restart. The switch requires the bundled Steam version of `fmodex.dll`.
 
 ### Where settings live
 

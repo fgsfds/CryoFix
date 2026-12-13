@@ -18,6 +18,9 @@ static BOOL CALLBACK prepareFiles(PINIT_ONCE, PVOID, PVOID*) {
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
     recognized = true;
+#ifdef CRYOFIX_AUDIO
+    audio::install(ini);
+#endif
     ready = prepare(folder, ini);
     if (!ready) {
         // Never overwrite a working profile after a failed validation.
@@ -26,6 +29,12 @@ static BOOL CALLBACK prepareFiles(PINIT_ONCE, PVOID, PVOID*) {
     }
     return TRUE;
 }
+
+#ifdef CRYOFIX_AUDIO
+static void ensureConfiguration() {
+    InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
+}
+#endif
 
 static Config* lookup(LPCSTR name) {
     if (!name) return nullptr;
@@ -178,5 +187,8 @@ static BOOL WINAPI gameRead(HANDLE h, void* buffer, DWORD request, DWORD* bytes,
     if (!VirtualProtect(page, 4096, PAGE_READWRITE, &old)) return false;
     for (auto& entry : bindings) *reinterpret_cast<uintptr_t*>(base + entry.offset) = entry.handler;
     VirtualProtect(page, 4096, old, &old);
+#ifdef CRYOFIX_AUDIO
+    audio::bind(base);
+#endif
     return true;
 }

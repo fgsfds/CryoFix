@@ -4,7 +4,7 @@ Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force build-zig | Out-Null
     $flags = @('cc','-target','x86-windows-gnu','-std=c++20','-O2','-fno-exceptions','-fno-rtti','-Wall','-Wextra','-s')
-    & $Zig @flags proxy.cpp -shared -lbcrypt -luser32 proxy.def -o build-zig/dinput8.dll
+    & $Zig @flags proxy.cpp -shared -lbcrypt -luser32 -lole32 proxy.def -o build-zig/dinput8.dll
     if ($LASTEXITCODE) { throw 'DLL build failed' }
     & $Zig @flags tests/runtime.cpp -lbcrypt -luser32 -o build-zig/runtime_test.exe
     if ($LASTEXITCODE) { throw 'Runtime test build failed' }
@@ -14,6 +14,10 @@ try {
     if ($LASTEXITCODE) { throw "Mouse test build failed" }
     & .\build-zig\mouse_test.exe
     if ($LASTEXITCODE) { throw "Mouse test failed ($LASTEXITCODE)" }
+    & $Zig @flags tests/audio.cpp -lbcrypt -lole32 -o build-zig/audio_test.exe
+    if ($LASTEXITCODE) { throw 'Audio test build failed' }
+    & .\build-zig\audio_test.exe
+    if ($LASTEXITCODE) { throw "Audio test failed ($LASTEXITCODE)" }
     Copy-Item CryoFix.ini build-zig
     $existing = @(Get-ChildItem build-zig -Filter '*.dmp' -Name)
     & .\build-zig\Cryostasis.exe --dump

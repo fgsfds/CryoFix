@@ -10,6 +10,9 @@ inline void* operator new(size_t, void* p) noexcept { return p; }
 #endif
 #include "identity.h"
 #include <dbghelp.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#define CRYOFIX_AUDIO
 
 namespace {
 using Factory = HRESULT (WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
@@ -40,6 +43,7 @@ void record(const char* message) {
 }
 
 
+#include "audio.h"
 #include "runtime.h"
 #include "mouse.h"
 bool rawEnabled;
@@ -148,7 +152,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.6.0 x86");
+    record("CryoFix 0.6.1 x86");
     if (!bound) record("Runtime file overrides unavailable");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
