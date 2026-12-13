@@ -1,0 +1,190 @@
+#pragma once
+// Keep the original file encoding, comments and newline style.
+struct Setting { const char* key; const char* value; int count; char original[32]{}; };
+struct Config {
+    const wchar_t* path;
+    const char* expected = nullptr;
+    wchar_t full[MAX_PATH]{};
+    char source[131072]{}, output[132096]{};
+    DWORD length = 0;
+    volatile LONG observed = 0;
+
+    bool read(const wchar_t* file) {
+        HANDLE h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        DWORD n = 0;
+        bool ok = ReadFile(h, source, sizeof source, &n, nullptr) && n && n < sizeof source && !memchr(source, 0, n);
+        CloseHandle(h);
+        if (ok) source[n] = 0;
+        return ok;
+    }
+
+    bool edit(Setting* settings, int count) {
+        char* dst = output;
+        for (const char* line = source; *line;) {
+            const char* end = strchr(line, '\n');
+            end = end ? end + 1 : line + strlen(line);
+            const char* key = line + strspn(line, " \t");
+            for (int i = 0; i < count; ++i) {
+                auto& s = settings[i];
+                size_t n = strlen(s.key);
+                if (size_t(end-key) <= n || _strnicmp(key, s.key, n) || !strchr(" \t=", key[n])) continue;
+                if (++s.count != 1) return false;
+                const char* start = key + n;
+                start += strspn(start, " \t=");
+                const char* stop = start + strcspn(start, " \t\r\n/");
+                size_t digits = stop - start;
+                if (!digits || digits >= sizeof s.original || strspn(start, "0123456789.-") != digits) return false;
+                memcpy(s.original, start, digits);
+                memcpy(dst, line, start - line);
+                dst += start - line;
+                memcpy(dst, s.value, strlen(s.value));
+                dst += strlen(s.value);
+                line = stop;
+                break;
+            }
+            memcpy(dst, line, end - line);
+            dst += end - line;
+            line = end;
+        }
+        length = DWORD(dst - output);
+        for (int i = 0; i < count; ++i) if (settings[i].count != 1) return false;
+        return true;
+    }
+};
+
+static Config video{L"config.cfg"};
+static Config init{L"Data\\Scripts\\init.cfg"};
+static Config saveScript{L"Data\\Scripts\\game\\saveconfig.s",
+    "9d11158c366504c301dd17b6a9ee80fa1b959561a06380cfdcd41b40360c224f"};
+
+#include "widescreen.h"
+
+static Config* targets[Count + 3];
+static wchar_t profile[MAX_PATH];
+
+static bool fail(const char* why) {
+    record(why);
+    return false;
+}
+
+// Substitute original numbers only for settings managed by this session.
+// The game can still save controls, audio and unrelated video preferences.
+static bool preservePreferences(const Setting* cfg, int count) {
+    auto& f = saveScript;
+    int found = 0;
+    for (auto p = f.source; *p;) {
+        auto next = strchr(p, '\n');
+        next = next ? next+1 : p+strlen(p);
+        bool replaced = false;
+        for (int i = 0; i < count; ++i) {
+            char pattern[96];
+            int n = snprintf(pattern, sizeof pattern, "   str_ax = \"%s\"", cfg[i].key);
+            if (strncmp(p, pattern, n) || !strchr("\r\n ", p[n])) continue;
+            if (strncmp(next, "   call save_", 13)) return false;
+            if (!append(f, "   str_ax = \"%s = %s\"\r\n   call save_string\r\n",
+                        cfg[i].key, cfg[i].original)) return false;
+            next = strchr(next, '\n');
+            if (!next) return false;
+            ++next;
+            ++found;
+            replaced = true;
+            break;
+        }
+        if (!replaced && !append(f, "%.*s", int(next-p), p)) return false;
+        p = next;
+    }
+    return found == count;
+}
+
+static bool prepare(const wchar_t* root, const wchar_t* ini) {
+    Layout layout{};
+    const bool safe = GetPrivateProfileIntW(L"Display", L"SafeMode", 0, ini) == 1;
+    const bool recovery = !safe && GetPrivateProfileIntW(L"Compatibility", L"LowMemory", 0, ini) == 1;
+    targets[0] = &video;
+    targets[1] = &init;
+    targets[2] = &saveScript;
+    for (int i = 0; i < Count; ++i) targets[i+3] = &scripts[i];
+    swprintf(profile, MAX_PATH, L"%lsCryoFix.user.cfg", root);
+    for (auto f : targets) {
+        swprintf(f->full, MAX_PATH, L"%ls%ls", root, f->path);
+        char hash[65]{};
+        if (f->expected && (!fingerprint(f->full, hash) || strcmp(hash, f->expected))) {
+            char line[300];
+            snprintf(line, sizeof line, "Unrecognized script %ls. Restore originals before using runtime overrides.", f->path);
+            return fail(line);
+        }
+        if (!f->read(f->full)) return fail("Cannot read game settings or scripts");
+    }
+    if (GetFileAttributesW(profile) != INVALID_FILE_ATTRIBUTES && !video.read(profile))
+        return fail("Cannot read CryoFix.user.cfg");
+    DEVMODEW desktop{};
+    desktop.dmSize = sizeof desktop;
+    if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &desktop)) return fail("Cannot query primary display.");
+    DWORD w = desktop.dmPelsWidth, h = desktop.dmPelsHeight;
+    int x = GetPrivateProfileIntW(L"Display", L"Width", 0, ini);
+    int y = GetPrivateProfileIntW(L"Display", L"Height", 0, ini);
+    bool windowed = safe || GetPrivateProfileIntW(L"Display", L"Borderless", 1, ini) != 0;
+    bool skip = safe || GetPrivateProfileIntW(L"Display", L"SkipLogos", 1, ini) != 0;
+    if (safe) { x = 800; y = 600; }
+    bool valid = x >= 800 && y >= 600 && DWORD(x) <= w && DWORD(y) <= h;
+    if (valid && !windowed) {
+        valid = false;
+        DEVMODEW mode{};
+        mode.dmSize = sizeof mode;
+        for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &mode); ++i)
+            if (mode.dmPelsWidth == DWORD(x) && mode.dmPelsHeight == DWORD(y) &&
+                mode.dmBitsPerPel == desktop.dmBitsPerPel) { valid = true; break; }
+    }
+    if (!valid) {
+        if (x || y) record("Unsupported size, using desktop");
+        x = int(w); y = int(h);
+    }
+    if (x < 800 || y < 600) return fail("Desktop too small.");
+    char width[16], height[16], aspect[32];
+    snprintf(width, sizeof width, "%d", x);
+    snprintf(height, sizeof height, "%d", y);
+    snprintf(aspect, sizeof aspect, "%.6f", double(x) / y);
+    int physics = int(GetPrivateProfileIntW(L"Compatibility", L"PhysXMode", 0, ini));
+    if (safe) physics = 0;
+    if (recovery) physics = 2;
+    if (physics < 0 || physics > 3) return fail("PhysXMode must be 0 through 3.");
+    Setting cfg[] = {{"@v.sx", width, 0}, {"@v.sy", height, 0}, {"@r.aspectratio", aspect, 0},
+                     {"@p.hardware", physics == 3 ? "1" : "0", 0},
+                     {"@p.fluids", physics == 2 ? "0" : "1", 0},
+                     {"@r.diffusemap", "2", 0}, {"@r.normalmap", "2", 0},
+                     {"@r.specularmap", "2", 0}, {"@r.antialiasing", "0", 0},
+                     {"@r.waterreflection", "0", 0}};
+    const char* modes[] = {"unchanged", "CPU, keep fluids", "CPU, fluids off", "hardware and fluids requested"};
+    layout.w = x;
+    layout.h = y;
+    layout.aspect = double(x)/y;
+    auto option = [ini](const wchar_t* key, int def) {
+        return int(GetPrivateProfileIntW(L"Widescreen", key, def, ini));
+    };
+    int base = option(L"BaseFOV", 80);
+    if (safe || base < 50 || base > 110) base = 80;
+    double factor = !safe && layout.aspect > 4.0/3 ? layout.aspect * 0.75 : 1;
+    layout.camera = horizontal(base, option(L"HorPlus", 1) ? factor : 1);
+    layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
+    layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
+    layout.movies = option(L"FitMovies", 1) != 0;
+    char fov[24], view[24];
+    snprintf(fov, sizeof fov, "%.5f", layout.camera);
+    snprintf(view, sizeof view, "%.5f", horizontal(54, layout.weaponScale));
+    Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fov", fov, 0}, {"r.fovweapon", view, 0}};
+    int settings = recovery ? int(sizeof cfg / sizeof *cfg) : 3 + (physics != 0) + (physics >= 2);
+    if (!video.edit(cfg, settings) || !init.edit(script, 4))
+        return fail("Missing or duplicate setting. No files changed.");
+    if (!preservePreferences(cfg, settings)) return fail("Unsupported preferences script");
+    if (!safe) {
+        for (int i = 0; i < Count; ++i)
+            if (!transform(Script(i), layout)) return fail("Script override too large");
+    }
+    char details[256];
+    snprintf(details, sizeof details, "Runtime %dx%d %s, logos %s, FOV %s, viewmodel %s, UI %.2f%%, PhysX %s%s%s",
+             x, y, windowed ? "borderless" : "exclusive", skip ? "off" : "on", fov, view,
+             layout.ui * 100, modes[physics], safe ? ", safe mode" : "", recovery ? ", low memory" : "");
+    record(details);
+    return true;
+}

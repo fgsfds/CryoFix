@@ -26,16 +26,25 @@ foreach ($dll in 'PhysXLoader.dll','d3dx9_39.dll','NxCooking.dll','NxCharacter.d
     elseif ($dll -eq 'd3dx10_39.dll') { Write-Warning 'Missing optional Direct3D 10 helper.' }
     else { Write-Warning "Missing $dll"; $missing += $dll }
 }
-$config = @{}
-foreach ($line in Get-Content -LiteralPath (Join-Path $root 'config.cfg')) {
-    if ($line -match '^@([\w.]+)\s*=\s*([\d.]+)') { $config[$Matches[1]] = $Matches[2] }
+if (!(Test-Path -LiteralPath (Join-Path $root 'dinput8.dll'))) { Write-Warning 'CryoFix DLL missing.' }
+$menu = Join-Path $root 'Data\Scripts\menu\menu.s'
+if ((Get-Content -LiteralPath $menu -TotalCount 1) -match '^// CryoFix ') {
+    Write-Warning 'Legacy generated scripts detected. Restore original game files before using runtime overrides.'
 }
-$config.GetEnumerator() | Where-Object { $_.Key -in 'v.sx','v.sy','r.aspectratio','r.shadermodel','p.hardware','p.fluids' } |
-    Sort-Object Key | ForEach-Object { "$($_.Key) = $($_.Value)" }
-if ($config['v.sy'] -and [double]$config['v.sy'] -gt 0 -and $config['v.sx'] -and $config['r.aspectratio']) {
-    $ratio = [double]$config['v.sx'] / [double]$config['v.sy']
-    if ([Math]::Abs($ratio - [double]$config['r.aspectratio']) -gt 0.005) {
-        Write-Warning 'Resolution and configured aspect ratio differ.'
-    }
+$ini = Join-Path $root 'CryoFix.ini'
+if (Test-Path -LiteralPath $ini) {
+    'Requested runtime overrides'
+    Get-Content -LiteralPath $ini | Where-Object { $_ -match '^(Width|Height|SafeMode|Borderless|SkipLogos|BaseFOV|HorPlus|FixUI|ScaleViewmodel|FitMovies|PhysXMode|LowMemory)\s*=' }
+}
+$profile = Join-Path $root 'CryoFix.user.cfg'
+if (!(Test-Path -LiteralPath $profile)) { $profile = Join-Path $root 'config.cfg' }
+"Preferences before overrides ($profile)"
+Get-Content -LiteralPath $profile | Where-Object { $_ -match '^@(r\.shadermodel|p\.hardware|p\.fluids)\s*=' }
+$log = Join-Path $root 'CryoFix.log'
+if (Test-Path -LiteralPath $log) {
+    'Most recent recorded runtime status and window'
+    Get-Content -LiteralPath $log -Tail 300 |
+        Where-Object { $_ -match '\] (Runtime (\d+x|overrides disabled|file overrides unavailable)|Client \d+x)' } |
+        Select-Object -Last 2
 }
 if ($missing.Count) { throw 'Required files missing from the checked locations.' }

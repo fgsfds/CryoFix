@@ -1,0 +1,182 @@
+#pragma once
+#include "overrides.h"
+
+bool bound;
+static INIT_ONCE fileOnce = INIT_ONCE_STATIC_INIT;
+static bool ready, recognized;
+
+static BOOL CALLBACK prepareFiles(PINIT_ONCE, PVOID, PVOID*) {
+    wchar_t exe[MAX_PATH], ini[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (!n || n >= MAX_PATH - 64) return TRUE;
+    auto tail = wcsrchr(exe, L'\\');
+    if (!tail) return TRUE;
+    char hash[65]{};
+    if (!fingerprint(exe, hash) || strcmp(hash, steam)) return TRUE;
+    *++tail = 0;
+    wcscpy(folder, exe);
+    swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
+    logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
+    recognized = true;
+    ready = prepare(folder, ini);
+    if (!ready) {
+        // Never overwrite a working profile after a failed validation.
+        swprintf(profile, MAX_PATH, L"%lsCryoFix.fallback.cfg", folder);
+        record("Runtime overrides disabled, check original files and INI");
+    }
+    return TRUE;
+}
+
+static Config* lookup(LPCSTR name) {
+    if (!name) return nullptr;
+    const char* ext = strrchr(name, '.');
+    if (!ext || (_stricmp(ext, ".cfg") && _stricmp(ext, ".s"))) return nullptr;
+    InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
+    if (!recognized) return nullptr;
+    wchar_t relative[MAX_PATH], full[MAX_PATH];
+    if (!MultiByteToWideChar(CP_ACP, 0, name, -1, relative, MAX_PATH)) return nullptr;
+    DWORD n = GetFullPathNameW(relative, MAX_PATH, full, nullptr);
+    if (!n || n >= MAX_PATH) return nullptr;
+    for (auto f : targets)
+        if (f && !_wcsicmp(full, f->full)) return f;
+    return nullptr;
+}
+
+// Each synchronous reader retains its own real read-only file handle and
+// logical cursor. No generated script or temporary file is written to disk.
+struct Reader {
+    HANDLE handle;
+    Config* file;
+    DWORD offset;
+};
+static Reader readers[64];
+static SRWLOCK readerLock = SRWLOCK_INIT;
+static volatile LONG activeReaders;
+
+struct ReaderGuard {
+    Reader* entry = nullptr;
+    explicit ReaderGuard(HANDLE h) {
+        if (!InterlockedCompareExchange(&activeReaders, 0, 0)) return;
+        AcquireSRWLockExclusive(&readerLock);
+        for (auto& r : readers) {
+            if (r.handle && r.handle == h) { entry = &r; return; }
+        }
+        ReleaseSRWLockExclusive(&readerLock);
+    }
+    ~ReaderGuard() { if (entry) ReleaseSRWLockExclusive(&readerLock); }
+};
+
+static HANDLE WINAPI gameOpen(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                              DWORD mode, DWORD flags, HANDLE tpl) {
+    auto file = lookup(name);
+    if (file == &video && (mode != OPEN_EXISTING || (access & (GENERIC_WRITE | GENERIC_ALL | DELETE))))
+        return CreateFileW(profile, access, share, sa, mode, flags, tpl);
+    HANDLE h = CreateFileA(name, access, share, sa, mode, flags, tpl);
+    if (!file || !ready || !file->length || h == INVALID_HANDLE_VALUE ||
+        access != GENERIC_READ || mode != OPEN_EXISTING || (flags & FILE_FLAG_OVERLAPPED)) return h;
+    AcquireSRWLockExclusive(&readerLock);
+    for (auto& r : readers) {
+        if (!r.handle) {
+            r = {h, file, 0};
+            InterlockedIncrement(&activeReaders);
+            ReleaseSRWLockExclusive(&readerLock);
+            return h;
+        }
+    }
+    ReleaseSRWLockExclusive(&readerLock);
+    CloseHandle(h);
+    SetLastError(ERROR_TOO_MANY_OPEN_FILES);
+    return INVALID_HANDLE_VALUE;
+}
+
+static BOOL WINAPI gameDelete(LPCSTR name) {
+    if (lookup(name) == &video) return DeleteFileW(profile);
+    return DeleteFileA(name);
+}
+
+static BOOL WINAPI gameClose(HANDLE h) {
+    {
+        ReaderGuard guard(h);
+        if (guard.entry) {
+            *guard.entry = {};
+            InterlockedDecrement(&activeReaders);
+        }
+    }
+    return CloseHandle(h);
+}
+
+static DWORD WINAPI gameSize(HANDLE h, DWORD* high) {
+    ReaderGuard guard(h);
+    if (!guard.entry) return GetFileSize(h, high);
+    if (high) *high = 0;
+    return guard.entry->file->length;
+}
+
+static DWORD WINAPI gameSeek(HANDLE h, LONG low, LONG* high, DWORD method) {
+    ReaderGuard guard(h);
+    auto r = guard.entry;
+    if (!r) return SetFilePointer(h, low, high, method);
+    LARGE_INTEGER distance{};
+    distance.QuadPart = low;
+    if (high) distance.HighPart = *high;
+    LONGLONG base = method == FILE_CURRENT ? r->offset : method == FILE_END ? r->file->length : 0;
+    if (method > FILE_END || distance.QuadPart < -base || distance.QuadPart >= MAXDWORD-base) {
+        SetLastError(distance.QuadPart < -base ? ERROR_NEGATIVE_SEEK : ERROR_INVALID_PARAMETER);
+        return INVALID_SET_FILE_POINTER;
+    }
+    if (high) *high = 0;
+    return r->offset = DWORD(base + distance.QuadPart);
+}
+
+static BOOL WINAPI gameRead(HANDLE h, void* buffer, DWORD request, DWORD* bytes, OVERLAPPED* async) {
+    ReaderGuard guard(h);
+    auto r = guard.entry;
+    if (!r) return ReadFile(h, buffer, request, bytes, async);
+    if (bytes) *bytes = 0;
+    if (async || !bytes || (!buffer && request)) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    Config& file = *r->file;
+    DWORD left = r->offset < file.length ? file.length-r->offset : 0;
+    DWORD size = request < left ? request : left;
+    if (size) {
+        memcpy(buffer, file.output + r->offset, size);
+        r->offset += size;
+        *bytes = size;
+        if (!InterlockedExchange(&file.observed, 1)) {
+            char line[160];
+            snprintf(line, sizeof line, "Runtime read %ls (%lu bytes)", file.path, file.length);
+            record(line);
+        }
+    }
+    return TRUE;
+}
+
+// DirectInput is initialized after the engine starts loading configuration.
+// Only redirect imports belonging to the known 32-bit game image.
+[[maybe_unused]] static bool bindGameFiles() {
+    wchar_t path[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (!n || n >= MAX_PATH || n < 15 || _wcsicmp(path+n-15, L"\\Cryostasis.exe")) return false;
+    auto base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+    auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    if (nt->FileHeader.TimeDateStamp != 0x49f72584 || nt->OptionalHeader.SizeOfImage != 0x84cc000) return false;
+    struct Binding { DWORD offset; const char* name; uintptr_t handler; };
+    const Binding bindings[] = {
+        {0x8464a6c, "CreateFileA", reinterpret_cast<uintptr_t>(gameOpen)},
+        {0x8464a60, "DeleteFileA", reinterpret_cast<uintptr_t>(gameDelete)},
+        {0x8464ae8, "GetFileSize", reinterpret_cast<uintptr_t>(gameSize)},
+        {0x8464a88, "SetFilePointer", reinterpret_cast<uintptr_t>(gameSeek)},
+        {0x8464a8c, "ReadFile", reinterpret_cast<uintptr_t>(gameRead)},
+        {0x8464a38, "CloseHandle", reinterpret_cast<uintptr_t>(gameClose)},
+    };
+    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+    for (auto& entry : bindings) {
+        auto slot = reinterpret_cast<FARPROC*>(base + entry.offset);
+        if (!kernel || *slot != GetProcAddress(kernel, entry.name)) return false;
+    }
+    DWORD old;
+    BYTE* page = base + 0x8464000;
+    if (!VirtualProtect(page, 4096, PAGE_READWRITE, &old)) return false;
+    for (auto& entry : bindings) *reinterpret_cast<uintptr_t*>(base + entry.offset) = entry.handler;
+    VirtualProtect(page, 4096, old, &old);
+    return true;
+}

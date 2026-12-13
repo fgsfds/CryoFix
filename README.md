@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.5.4** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.0** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -12,12 +12,20 @@ A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions
 > CryoFix targets the **English Steam release** (App ID 7850) on Windows. Keep the original 32-bit game executable and the legacy PhysX runtime installed. CryoFix leaves the executable and save files untouched.
 
 1. Close the game. In Steam, right-click **Cryostasis** and choose **Manage → Browse local files**.
-2. Extract the CryoFix package beside `Cryostasis.exe`. If upgrading, save a copy of your [CryoFix.ini](CryoFix.ini) first. Keep the existing `.CryoFix.bak` files.
-3. Run **CryoFixDisplay.exe**. Enter **1** to apply the defaults and play through Steam, or **2** to apply without launching.
-4. Launch through Steam as usual from then on. After upgrading, run option **2** again to regenerate the menu scripts.
+2. Copy **`dinput8.dll`** and **[`CryoFix.ini`](CryoFix.ini)** beside `Cryostasis.exe`. The INI is optional if you want the defaults.
+3. Start the game through Steam. CryoFix reads the INI at startup and supplies the game with in-memory versions of its settings and scripts. To change a setting, edit the INI and restart.
 
 > [!WARNING]
-> If another mod already supplies `dinput8.dll`, keep its DLL and omit the CryoFix DLL. Display and widescreen settings still work. Raw input, menu latency control and crash diagnostics require the CryoFix DLL.
+> If another mod already supplies `dinput8.dll`, back it up first. Only one DLL with that name can occupy this location. CryoFix requires the original supported scripts.
+
+<details>
+<summary>Upgrading from 0.5.4 or earlier</summary>
+
+Before replacing the old files, back up your current `config.cfg`, `CryoFix.ini` and any modified scripts. **Only if you used the previous setup tool**, use option **4** of your old `CryoFixDisplay.exe` once to restore the original files. This restores earlier control and audio settings too. Keep the old backups. If restoration fails, resolve the missing or modified originals before continuing.
+
+Move the old utility out of the game directory and install the DLL and INI above. To keep your most recent controls and audio, copy the backed-up game configuration to `CryoFix.user.cfg` before launching. Do not copy generated scripts back.
+
+</details>
 
 ## Features
 
@@ -49,7 +57,7 @@ SkipLogos=1
 - **`SkipLogos=1`** skips the startup logos. Set it to `0` to play them.
 - Sizes below 800 × 600, larger than the desktop or unavailable in exclusive mode fall back to the desktop size. Shader Model 4 may ignore windowed mode.
 
-Run option **2** after switching monitors or changing in-game video settings. CryoFix sets the resolution and aspect ratio together.
+CryoFix computes the aspect ratio at startup. Keep both dimensions at zero to follow the desktop when switching monitors. Use `SafeMode=1` under `[Display]` for an 800 × 600 window with startup logos skipped and original widescreen scripts.
 
 ### Field of view and cutscenes
 
@@ -78,24 +86,23 @@ The following settings affect the **menu only**. They require raw input.
 
 The latency option uses a high-resolution timer and a 5 ms polling budget. It falls back after eight consecutive timeouts or a query failure. If the menu stutters, try `LowLatencyMenu=0`. Input timing was tested at 120 Hz. End-to-end display latency has not been measured.
 
-### Applying your settings
+### Where settings live
 
-| Changed in `CryoFix.ini` | What to do |
-|---|---|
-| `[Display]`, `[Widescreen]`, `[Compatibility]` | Close the game and run **CryoFixDisplay.exe → 2**. |
-| `[Input]`, `[Diagnostics]` | Restart the game through Steam. |
+- **`CryoFix.ini`** controls every feature. Changes take effect on the next Steam launch.
+- **`CryoFix.user.cfg`** stores your in-game preferences separately. On the first run, CryoFix starts from `config.cfg`. It redirects the game's settings writes and keeps forced resolution, physics and low-memory values out of the saved profile. Move the profile aside with the game closed to reset it.
+- **`CryoFix.log`** reports the requested resolution, FOV, UI scale and PhysX mode, followed by the files served at runtime and the actual game window. Original settings and scripts stay on disk unchanged.
 
 ## Troubleshooting
 
 ### The game starts with a black screen
 
-Run **CryoFixDisplay.exe → 3** for an 800 × 600 window with startup logos disabled. Launch through Steam. Use option **2** to reapply your preferred settings.
+Set `SafeMode=1` under `[Display]` and start through Steam. Set it back to `0` after testing. Safe mode takes priority over the low-memory and PhysX overrides.
 
 ### The game crashes while loading or creating fluid effects
 
-The stock game has about **2 GiB of virtual address space**. Option **5** applies a persistent low-memory profile. It lowers diffuse, normal and specular texture quality, turns off anti-aliasing and water reflections, requests CPU physics and disables fluids. This can reduce memory demand. It does not repair engine leaks.
+The stock game has about **2 GiB of virtual address space**. Set `LowMemory=1` under `[Compatibility]` to try the low-memory profile. It lowers diffuse, normal and specular texture quality, turns off anti-aliasing and water reflections, requests CPU physics and disables fluids. This can reduce memory demand. It does not repair engine leaks.
 
-To test physics separately, change `PhysXMode` under `[Compatibility]` and apply with option **2**.
+To test physics separately, change `PhysXMode` under `[Compatibility]` with `LowMemory=0` and restart.
 
 | Value | Physics | Fluids |
 |---|---|---|
@@ -104,18 +111,18 @@ To test physics separately, change `PhysXMode` under `[Compatibility]` and apply
 | `2` | Request CPU | Disable |
 | `3` | Request hardware acceleration | Enable |
 
-Hardware acceleration depends on runtime and driver support. Disabling fluids removes some effects. These profiles leave cloth and shader model settings unchanged. Returning to `0` preserves the current values, including any earlier profile. See [Uninstall](#uninstall) for the full restore procedure.
+Hardware acceleration depends on runtime and driver support. Disabling fluids removes some effects. These profiles leave cloth and shader model settings unchanged. Set both `LowMemory` and `PhysXMode` to `0` and restart to use your saved preferences.
 
 > [!CAUTION]
 > The tested Large Address Aware modification caused Steam application load error `3:0000065432` before CryoFix initialized. Restore the stock Steam executable if you encounter this error.
 
-### Setup rejects a file
+### The menu still looks stretched
 
-The utility verifies the executable and twelve original scripts. It checks generated scripts for manual edits before replacing them. Keep other script mods separate and preserve any edits before restoring files. Run `CryoFixDisplay.exe --preview` to check the proposed settings without writing them.
+Check `CryoFix.log` for **Runtime overrides disabled**. CryoFix checks the executable and thirteen original scripts, including the game's preference writer. A mismatched script, invalid profile or unsupported setting can prevent the overrides from activating. Restore original scripts and try moving `CryoFix.user.cfg` aside. If validation fails on a recognized installation, settings writes go to `CryoFix.fallback.cfg` to protect the original config and your existing profile.
 
 ### Checking the log and reporting a crash
 
-Run `.\Check-CryoFix.ps1` in PowerShell from the game directory to check expected DLL locations, executable flags and display settings. File presence alone cannot establish PhysX compatibility.
+Run `.\Check-CryoFix.ps1` in PowerShell from the game directory to check expected DLL locations, executable flags, requested overrides and the most recent logged window. File presence alone cannot establish PhysX compatibility.
 
 | Setting in `[Diagnostics]` | Default | Output |
 |---|---|---|
@@ -129,16 +136,12 @@ When reporting a crash, include the level, steps to reproduce, resolution, PhysX
 
 ## Uninstall
 
-> [!WARNING]
-> Option **4** restores the first backups of the scripts, `config.cfg` and `Data\Scripts\init.cfg`. This discards later changes to controls, audio and video settings. Save a copy of your current settings first.
-
-1. Close the game and run **CryoFixDisplay.exe → 4**. Keep the adjacent `.CryoFix.bak` files together until restoration succeeds.
-2. To keep CryoFix with normal settings, review your INI and run option **2**. To uninstall, remove only the CryoFix files you installed.
+Close the game and move the CryoFix `dinput8.dll` out of the game directory. The next Steam launch uses the original settings and scripts. Keep `CryoFix.user.cfg` if you plan to reinstall. You can remove the INI, guide, checker, logs and other CryoFix files separately. No restore command is needed for this version.
 
 ## Building from source
 
 <details>
-<summary>Windows x86 build, tests and command-line options</summary>
+<summary>Windows x86 build and tests</summary>
 
 With Zig 0.14.1, run `.\build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in `build-zig` and tests mouse handling, DirectInput creation and synthetic crash reporting.
 
@@ -151,19 +154,9 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix build/package
 ```
 
-Run `.\tests\display.ps1 -GameDir '<game-directory>'` with the game closed. The display tests use temporary copies and expect a desktop of at least 1280 × 720.
+Run `.\tests\display.ps1 -GameDir '<game-directory>'` after the Zig build to check the runtime readers and settings on isolated copies. For CMake, also pass `-TestExe '.\build\Release\runtime_test.exe'`. The tests expect a desktop of at least 1280 × 720.
 
-**Never install the test executable named `Cryostasis.exe`.** The runtime files are `CryoFixDisplay.exe`, `dinput8.dll` and `CryoFix.ini`. Include `Check-CryoFix.ps1`, this README and `docs/screenshots` for the illustrated guide.
-
-| Command-line switch | Equivalent action |
-|---|---|
-| `--preview` | Read-only configuration check |
-| `--apply` | Option 2 |
-| `--safe` | Option 3 |
-| `--restore` | Option 4 |
-| `--low-memory` | Option 5 |
-
-None of these switches launches the game.
+**Never install the test executable named `Cryostasis.exe`.** Package `dinput8.dll` and `CryoFix.ini`. Include `Check-CryoFix.ps1`, this README and `docs/screenshots` for the illustrated guide.
 
 </details>
 

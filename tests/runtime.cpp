@@ -1,0 +1,52 @@
+#include "../identity.h"
+#include <stdarg.h>
+#include <math.h>
+
+namespace {
+wchar_t folder[MAX_PATH];
+bool logging;
+void record(const char* message) { puts(message); }
+#include "../runtime.h"
+}
+
+int main() {
+    DWORD n = GetCurrentDirectoryW(MAX_PATH, folder);
+    if (!n || n > MAX_PATH-70) return 1;
+    wcscat(folder, L"\\");
+    wchar_t ini[MAX_PATH];
+    swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
+    if (!prepare(folder, ini)) return 2;
+    // Use the same readers as the DLL without modifying the test process imports.
+    InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
+    recognized = ready = true;
+    for (auto file : targets) {
+        if (!file->length) continue;
+        char path[MAX_PATH];
+        if (!WideCharToMultiByte(CP_ACP, 0, file->path, -1, path, MAX_PATH, nullptr, nullptr)) return 3;
+        auto open = [&]() { return gameOpen(path, GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr); };
+        HANDLE a = open(), b = open();
+        DWORD high = 1, bytes = 0;
+        if (a == INVALID_HANDLE_VALUE || b == INVALID_HANDLE_VALUE ||
+            gameSize(a, &high) != file->length || high) return 4;
+        char block[511];
+        for (DWORD pos = 0; pos < file->length; pos += bytes) {
+            if (!gameRead(a, block, sizeof block, &bytes, nullptr) || !bytes ||
+                bytes > file->length - pos || memcmp(file->output+pos, block, bytes)) return 5;
+        }
+        if (!gameRead(a, block, 1, &bytes, nullptr) || bytes ||
+            gameSeek(b, 0, nullptr, FILE_CURRENT) != 0 ||
+            gameSeek(b, -1, nullptr, FILE_END) != file->length-1 ||
+            !gameRead(b, block, 1, &bytes, nullptr) || bytes != 1 ||
+            block[0] != file->output[file->length-1] ||
+            gameSeek(b, -2, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER) return 6;
+        if (!gameClose(a) || !gameClose(b) || activeReaders) return 7;
+    }
+    printf("Video: %.80s\n", video.output);
+    printf("Forced CPU=%d no fluids=%d low textures=%d\n",
+           !!strstr(video.output,"@p.hardware = 0"), !!strstr(video.output,"@p.fluids = 0"),
+           !!strstr(video.output,"@r.diffusemap = 2"));
+    printf("Menu: transformed=%d background=%d\n",int(scripts[Menu].length != 0),
+           !!strstr(scripts[Menu].output, "tx_mapping.x1 = 0.020000"));
+    return 0;
+}

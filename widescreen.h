@@ -5,7 +5,7 @@
 // This manifest describes the English Steam scripts. Generate from verified
 // originals on each run so applying twice never scales coordinates twice.
 enum Script { Movie, Finale, Scene, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Count };
-#define SCRIPT(path, hash) {L"Data\\" path, L"Data\\" path L".CryoFix.bak", L"Data\\" path L".CryoFix.tmp", {}, {}, 0, hash}
+#define SCRIPT(path, hash) {L"Data\\" path, hash}
 static Config scripts[] = {
     SCRIPT(L"Scripts\\game\\movie_proc.s", "7b5fb85f88780af27953b63509f55643863b000295c6fe1b9334c15079117334"),
     SCRIPT(L"Areas\\BIOS91\\Scripts\\startup.cfg", "1eb029ead559dba151e7657b07162abf051371b94259b0b9f2d24d4f717c9091"),

@@ -40,6 +40,7 @@ void record(const char* message) {
 }
 
 
+#include "runtime.h"
 #include "mouse.h"
 bool rawEnabled;
 void logMemory(bool scan) {
@@ -147,7 +148,8 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.5.4 x86");
+    record("CryoFix 0.6.0 x86");
+    if (!bound) record("Runtime file overrides unavailable");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
     record(*hash ? hash : "SHA-256 unavailable");
@@ -181,6 +183,11 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     } else record("Minidumps disabled");
     return TRUE;
 }
+}
+
+extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) bound = bindGameFiles();
+    return TRUE;
 }
 
 extern "C" HRESULT WINAPI DirectInput8Create(
