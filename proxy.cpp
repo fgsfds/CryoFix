@@ -1,3 +1,12 @@
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
+#include <limits.h>
+#if !__has_include(<new>)
+extern "C" void __cxa_pure_virtual() { abort(); }
+inline void* operator new(size_t, void* p) noexcept { return p; }
+#else
+#include <new>
+#endif
 #include "identity.h"
 #include <dbghelp.h>
 
@@ -29,6 +38,9 @@ void record(const char* message) {
     CloseHandle(file);
 }
 
+
+#include "mouse.h"
+bool rawEnabled;
 void logMemory(bool scan) {
     MEMORYSTATUSEX status{};
     status.dwLength = sizeof status;
@@ -134,11 +146,16 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.4.0 x86");
+    record("CryoFix 0.5.0 x86");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);
     record(*hash ? hash : "SHA-256 unavailable");
     record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
+    rawEnabled = known && GetPrivateProfileIntW(L"Input", L"RawMouseInput", 1, ini) == 1;
+    HMODULE pinned;
+    if (rawEnabled && !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_PIN, folder, &pinned)) rawEnabled = false;
+    if (known && !rawEnabled) record("Raw mouse disabled");
     if (known && logging) {
         record(!strcmp(hash, steamLaa) ? "Large Address Aware enabled" : "Large Address Aware disabled");
         DWORD seconds = GetPrivateProfileIntW(L"Diagnostics", L"MemoryInterval", 30, ini);
@@ -161,7 +178,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
 }
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DirectInput8Create(
+extern "C" HRESULT WINAPI DirectInput8Create(
     HINSTANCE instance, DWORD version, REFIID iid, LPVOID* result, LPUNKNOWN outer) {
     InitOnceExecuteOnce(&once, initialize, nullptr, nullptr);
     if (!factory) {
@@ -169,6 +186,7 @@ extern "C" __declspec(dllexport) HRESULT WINAPI DirectInput8Create(
         return E_FAIL;
     }
     HRESULT hr = factory(instance, version, iid, result, outer);
+    if (rawEnabled && SUCCEEDED(hr) && !outer && result && *result) attach(*result, iid);
     char message[80];
     snprintf(message, sizeof message, "DirectInput8Create returned 0x%08lx", (unsigned long)hr);
     record(message);

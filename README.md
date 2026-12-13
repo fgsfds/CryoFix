@@ -1,12 +1,18 @@
-# CryoFix 0.4.0
+# CryoFix 0.5.0
 
-Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy logs the resulting game window and collects crash diagnostics.
+Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy supplies raw mouse movement, logs the resulting game window and collects crash diagnostics.
 
 ## Quick start
 
 1. Close Cryostasis. Extract the release beside the installed Cryostasis.exe. Keep any third-party dinput8.dll in place and omit the CryoFix DLL if there is a conflict. Save any previous CryoFix.ini before upgrading.
 2. Run **CryoFixDisplay.exe** and enter **1** to apply the defaults and [start through Steam](steam://rungameid/7850). Option 2 applies settings without launching. The tool checks the executable SHA-256 before making edits.
 3. On subsequent launches, use Steam normally. Run the utility again after changing displays, editing the INI or changing video options in game. The video menu displays the configured aspect ratio. Use CryoFixDisplay to change the ratio and resolution together.
+
+## Raw mouse input
+
+RawMouseInput=1 under [Input] is the default. The DLL reads relative WM_INPUT counts from the DirectInput thread and passes their sum to the game once per mouse poll. CryoFix adds no acceleration, smoothing or frame-time scaling. It preserves the wheel, buttons, keyboard and Windows pointer settings. Game sensitivity and scripted camera limits still apply.
+
+With logging enabled, move the mouse while the game has focus and look for **Raw relative mouse counts delivered** in CryoFix.log. Until relative movement arrives, or when raw input is unavailable, the DLL passes through DirectInput. Set RawMouseInput=0 and restart to disable the wrapper. No display setup is needed for input changes.
 
 ## Memory and PhysX compatibility
 
@@ -72,7 +78,7 @@ The DLL initializes on the first DirectInput call. Earlier startup failures can 
 
 ## Build and test
 
-Use Zig 0.14.1 on Windows with `./build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in build-zig and checks DirectInput creation and a synthetic exception through the installed filter. The test executable is named Cryostasis.exe to exercise host detection. **Never copy the test executable into the game directory.**
+Use Zig 0.14.1 on Windows with `./build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in build-zig and checks mouse counts, DirectInput creation and a synthetic exception through the installed filter. The test executable is named Cryostasis.exe to exercise host detection. **Never copy the test executable into the game directory.**
 
 Alternative Visual Studio build with the C++ desktop workload and Windows SDK
 

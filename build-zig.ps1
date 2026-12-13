@@ -10,6 +10,10 @@ try {
     if ($LASTEXITCODE) { throw 'Setup build failed' }
     & $Zig @flags tests/smoke.cpp -o build-zig/Cryostasis.exe
     if ($LASTEXITCODE) { throw 'Test build failed' }
+    & $Zig @flags tests/mouse.cpp -luser32 -o build-zig/mouse_test.exe
+    if ($LASTEXITCODE) { throw "Mouse test build failed" }
+    & .\build-zig\mouse_test.exe
+    if ($LASTEXITCODE) { throw "Mouse test failed ($LASTEXITCODE)" }
     Copy-Item CryoFix.ini build-zig
     $existing = @(Get-ChildItem build-zig -Filter '*.dmp' -Name)
     & .\build-zig\Cryostasis.exe --dump
