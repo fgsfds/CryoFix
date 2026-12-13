@@ -36,7 +36,7 @@ if ((Get-Content -LiteralPath $menu -TotalCount 1) -match '^// CryoFix ') {
 $ini = Join-Path $root 'CryoFix.ini'
 if (Test-Path -LiteralPath $ini) {
     'Requested runtime overrides'
-    Get-Content -LiteralPath $ini | Where-Object { $_ -match '^(Width|Height|SafeMode|Borderless|SkipLogos|BaseFOV|HorPlus|FixUI|ScaleViewmodel|FitMovies|PhysXMode|LowMemory|CheckLAAPatch)\s*=' }
+    Get-Content -LiteralPath $ini | Where-Object { $_ -match '^(Resolution|Borderless|SkipLogos|ShowFPS|EnableLogging|EnableCrashDumps|BaseFOV|FixUI|RawMouseInput|FollowDefaultDevice|PhysXMode|LowMemory|CheckLAAPatch)\s*=' }
 }
 $profile = Join-Path $root 'CryoFix.user.cfg'
 if (!(Test-Path -LiteralPath $profile)) { $profile = Join-Path $root 'config.cfg' }

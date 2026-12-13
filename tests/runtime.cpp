@@ -1,6 +1,7 @@
 #include "../identity.h"
 #include <stdarg.h>
 #include <math.h>
+#include <shellapi.h>
 
 namespace {
 wchar_t folder[MAX_PATH];
@@ -193,6 +194,13 @@ int main(int argc, char** argv) {
             gameSeek(b, -2, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER) return 6;
         if (!gameClose(a) || !gameClose(b) || activeReaders) return 7;
     }
+    if (scripts[Menu].length) {
+        const char* init = strstr(scripts[Menu].output, "if (first_time_run)");
+        const char* cursor = strstr(scripts[Menu].output, "mouse_pos_x = 512");
+        const char* end = strstr(scripts[Menu].output, "first_time_run = 0");
+        if (!init || !cursor || !end || cursor < init || cursor > end ||
+            !strstr(cursor, "mouse_pos_y = 384") || strstr(cursor + 1, "mouse_pos_x = 512")) return 31;
+    }
     if (ice::enabled) {
         if (!strstr(material.output,"shader CryoFix_Ice") ||
             !strstr(material.output,"cryofix_ice.bmp")) return 12;
@@ -215,6 +223,7 @@ int main(int argc, char** argv) {
     printf("Forced CPU=%d no fluids=%d low textures=%d\n",
            !!strstr(video.output,"@p.hardware = 0"), !!strstr(video.output,"@p.fluids = 0"),
            !!strstr(video.output,"@r.diffusemap = 2"));
+    printf("Movie fitting=%d\n", !!strstr(scripts[Video].output, "2drect.w = 1024.0000"));
     printf("Menu: transformed=%d background=%d\n",int(scripts[Menu].length != 0),
            !!strstr(scripts[Menu].output, "CryoFix_Ice"));
     return 0;

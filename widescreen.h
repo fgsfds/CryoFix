@@ -49,6 +49,10 @@ static bool append(Config& file, const char* fmt, ...) {
 static bool renderLine(Config& file, Script id, int number, const char* raw, const Layout& l) {
     const char* s = raw + strspn(raw, " \t");
     if (!strncmp(s, "//", 2)) return append(file, "%s", raw);
+    // Menu_Main's first_time_run block runs once, before the first hit test.
+    // The software cursor always uses the game's 1024 x 768 coordinate space.
+    if (id == Menu && number == 966)
+        return append(file, "      mouse_pos_x = 512\r\n      mouse_pos_y = 384\r\n%s", raw);
     // This exit cancels Chronos_End_Fov before it can reach its 80° target.
     if (id == Chronos && number == 1191)
         return append(file, "%s  r.fov = 80\r\n", raw);

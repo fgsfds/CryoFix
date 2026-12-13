@@ -4,9 +4,9 @@ Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force build-zig | Out-Null
     $flags = @('c++','-target','x86-windows-gnu','-std=c++20','-O2','-fno-exceptions','-fno-rtti','-Wall','-Wextra','-s')
-    & $Zig @flags proxy.cpp -shared -lbcrypt -luser32 -lole32 proxy.def -o build-zig/dinput8.dll
+    & $Zig @flags proxy.cpp -shared -lbcrypt -luser32 -lole32 -lshell32 proxy.def -o build-zig/dinput8.dll
     if ($LASTEXITCODE) { throw 'DLL build failed' }
-    & $Zig @flags tests/runtime.cpp -lbcrypt -luser32 -o build-zig/runtime_test.exe
+    & $Zig @flags tests/runtime.cpp -lshell32 -lbcrypt -luser32 -o build-zig/runtime_test.exe
     if ($LASTEXITCODE) { throw 'Runtime test build failed' }
     & $Zig @flags tests/smoke.cpp -o build-zig/Cryostasis.exe
     if ($LASTEXITCODE) { throw 'Test build failed' }

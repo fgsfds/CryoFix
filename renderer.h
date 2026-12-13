@@ -1,14 +1,16 @@
 #pragma once
 #include "render_edits.h"
 #include "frame.h"
+#include "latency.h"
 
-namespace dx10 {
+namespace renderer {
 static uintptr_t base;
 static bool borderless;
 static UINT refresh;
-static bool showFPS, altF4, lowLatency;
+static bool showFPS;
 static frame::Rate rate;
 static HWND output;
+static latency::Budget budget;
 
 // Both rendering paths invoke the engine's debug overlay once per frame.
 static void __cdecl overlay() {
@@ -37,7 +39,7 @@ static HRESULT WINAPI create(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMOD
     }
     if (SUCCEEDED(hr)) {
         output = settings.OutputWindow;
-        if (lowLatency && device && *device) {
+        if (device && *device) {
             IDXGIDevice1* dxgi = nullptr;
             HRESULT result = (*device)->QueryInterface(IID_PPV_ARGS(&dxgi));
             if (SUCCEEDED(result)) {
@@ -55,15 +57,8 @@ static HRESULT WINAPI create(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMOD
 }
 
 static void pollWindow(IDirect3DDevice9* device = nullptr) {
-    if (showFPS) {
-        static LARGE_INTEGER frequency{};
-        if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
-        LARGE_INTEGER sample;
-        QueryPerformanceCounter(&sample);
-        rate.tick(sample.QuadPart,frequency.QuadPart);
-    }
     static frame::Shortcut shortcut;
-    if (altF4 && shortcut.pressed(GetAsyncKeyState(VK_MENU) < 0, GetAsyncKeyState(VK_F4) < 0)) {
+    if (shortcut.pressed(GetAsyncKeyState(VK_MENU) < 0, GetAsyncKeyState(VK_F4) < 0)) {
         HWND window = output;
         if (device) {
             D3DDEVICE_CREATION_PARAMETERS params{};
@@ -85,23 +80,63 @@ static void pollWindow(IDirect3DDevice9* device = nullptr) {
     PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE);
 }
 
+// Use the same clock and count only frames accepted by either renderer.
+static void presented(HRESULT hr, unsigned api, UINT interval, UINT flags = 0) {
+    if (flags & DXGI_PRESENT_TEST) return;
+    static UINT previousApi, previousInterval, samples;
+    static ULONGLONG start;
+    if (hr != S_OK) {
+        rate = {};
+        return;
+    }
+    if (api != previousApi || interval != previousInterval) {
+        start = GetTickCount64();
+        samples = 0;
+        previousApi = api;
+        previousInterval = interval;
+        rate = {};
+        if (api == 9) record("DX9 Present active");
+        else record(interval ? "DX10 VSync on" : "DX10 VSync off");
+    }
+    if (start) {
+        ULONGLONG elapsed = GetTickCount64() - start;
+        if (elapsed >= 3000) {
+            char msg[80];
+            snprintf(msg,sizeof msg,"DX%u %.1f presents/s",api,1000.0*samples/elapsed);
+            record(msg);
+            start = 0;
+        }
+        ++samples;
+    }
+    if (showFPS) {
+        static LARGE_INTEGER frequency{};
+        if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
+        LARGE_INTEGER sample;
+        QueryPerformanceCounter(&sample);
+        rate.tick(sample.QuadPart,frequency.QuadPart);
+    }
+}
+
 static HRESULT WINAPI present9(IDirect3DDevice9* device) {
     pollWindow(device);
-    return device->Present(nullptr,nullptr,nullptr,nullptr);
+    static latency::Pacer9 pacer;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(),&pid);
+    auto query = pid == GetCurrentProcessId() ? pacer.mark(device) : nullptr;
+    HRESULT hr = device->Present(nullptr,nullptr,nullptr,nullptr);
+    bool menu = *reinterpret_cast<const unsigned*>(base+0x837d260) == 214 &&
+                reinterpret_cast<const float*>(base+0x83e1998)[214] == 1.f;
+    budget.spent = pacer.finish(query,hr,menu);
+    presented(hr,9,0);
+    return hr;
 }
 
 // The game yields for 1 ms after a gameplay frame. A coarse Windows timer
 // can stretch that wait to almost a full refresh. Keep longer idle waits.
 static void WINAPI frameWait(DWORD ms) {
-    if (ms == 1) {
-        constexpr DWORD highResolution = 0x2;
-        static HANDLE timer = CreateWaitableTimerExW(nullptr,nullptr,highResolution,
-                                                      TIMER_MODIFY_STATE | SYNCHRONIZE);
-        LARGE_INTEGER due{};
-        due.QuadPart = -10000;
-        if (timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE)
-            && WaitForSingleObject(timer,50) == WAIT_OBJECT_0) return;
-    }
+    // Credit only the extra DX9 wait, never time spent inside Present.
+    auto remaining = budget.consume();
+    if (ms == 1 && (!remaining || latency::delay(remaining))) return;
     Sleep(ms);
 }
 
@@ -130,52 +165,30 @@ static bool stage9(RenderEdits& edits) {
 }
 
 // Use the engine's live r.vsync value. The renderer caches this bit at startup.
-static HRESULT WINAPI present(IDXGISwapChain* chain, UINT interval, UINT flags) {
+static HRESULT WINAPI present10(IDXGISwapChain* chain, UINT interval, UINT flags) {
+    budget.spent = 0;
     pollWindow();
     unsigned slot = *reinterpret_cast<const unsigned*>(base+0x837dfe0);
     if (slot && slot < 4096) {
         float value = reinterpret_cast<const float*>(base+0x83e1998)[slot];
         if (value == 0 || value == 1) interval = UINT(value);
     }
-    static UINT last = ~0u, frames;
-    static ULONGLONG start;
-    ULONGLONG now = GetTickCount64();
-    if (last != interval) {
-        last = interval;
-        frames = 0;
-        start = now;
-        record(interval ? "DX10 VSync on" : "DX10 VSync off");
-    }
-    if (start && now-start >= 3000) {
-        char msg[120];
-        snprintf(msg,sizeof msg,"DX10 %.1f presents/s",1000.0*frames/(now-start));
-        record(msg);
-        start = 0;
-    }
-    ++frames;
-    return chain->Present(interval,flags);
+    HRESULT hr = chain->Present(interval,flags);
+    presented(hr,10,interval,flags);
+    return hr;
 }
 
-static bool stage(RenderEdits& edits, bool windowed, UINT hz, const wchar_t* ini) {
-    altF4 = GetPrivateProfileIntW(L"Input",L"AltF4",1,ini) == 1;
-    lowLatency = GetPrivateProfileIntW(L"Input",L"LowLatencyDX10",1,ini) == 1;
+inline bool stage(RenderEdits& edits, bool windowed, UINT hz, const wchar_t* ini) {
     base = uintptr_t(GetModuleHandleW(nullptr));
-    if (GetPrivateProfileIntW(L"Display",L"FixFrameTiming",1,ini) == 1 && !stageTimer(edits))
+    if (!stageTimer(edits))
         record("Frame timing correction unavailable");
     if (!stage9(edits)) record("DX9 window polling unavailable");
-    auto make = reinterpret_cast<BYTE*>(base+0x453ed);
-    auto draw = reinterpret_cast<BYTE*>(base+0x43d39);
-    if (memcmp(make,"\xe8\xe3\x80\x1c\x00",5) || memcmp(draw,"\x8b\x41\x20\xff\xd0",5)) return false;
-    createOriginal = reinterpret_cast<decltype(createOriginal)>(base+0x20d4d5);
-    borderless = windowed;
-    refresh = hz;
     auto redirect = [&edits](BYTE* site, uintptr_t target) {
         BYTE code[5] = {0xe8};
         DWORD offset = DWORD(target-uintptr_t(site+5));
         memcpy(code+1,&offset,4);
         return edits.add(site,code);
     };
-    if (!redirect(make,uintptr_t(create)) || !redirect(draw,uintptr_t(present))) return false;
     if (GetPrivateProfileIntW(L"Display",L"ShowFPS",1,ini) == 1) {
         auto first = reinterpret_cast<BYTE*>(base+0x127778);
         auto second = reinterpret_cast<BYTE*>(base+0x12782f);
@@ -185,6 +198,13 @@ static bool stage(RenderEdits& edits, bool windowed, UINT hz, const wchar_t* ini
             showFPS = redirect(first,uintptr_t(overlay)) && redirect(second,uintptr_t(overlay));
         if (!showFPS) record("FPS overlay unavailable");
     }
-    return true;
+    // A missing DX10 entry point must not disable the DX9 overlay.
+    auto make = reinterpret_cast<BYTE*>(base+0x453ed);
+    auto draw = reinterpret_cast<BYTE*>(base+0x43d39);
+    if (memcmp(make,"\xe8\xe3\x80\x1c\x00",5) || memcmp(draw,"\x8b\x41\x20\xff\xd0",5)) return false;
+    createOriginal = reinterpret_cast<decltype(createOriginal)>(base+0x20d4d5);
+    borderless = windowed;
+    refresh = hz;
+    return redirect(make,uintptr_t(create)) && redirect(draw,uintptr_t(present10));
 }
 }

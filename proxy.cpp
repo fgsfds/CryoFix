@@ -2,7 +2,7 @@
 #include <dinput.h>
 #include <d3d9.h>
 #include <d3d10.h>
-#define CRYOFIX_DX10
+#define CRYOFIX_RENDERER
 #include <limits.h>
 #if !__has_include(<new>)
 extern "C" void __cxa_pure_virtual() { abort(); }
@@ -11,6 +11,7 @@ inline void* operator new(size_t, void* p) noexcept { return p; }
 #include <new>
 #endif
 #include "identity.h"
+#include <shellapi.h>
 #include "laa.h"
 #include <dbghelp.h>
 #include <mmdeviceapi.h>
@@ -26,7 +27,6 @@ bool logging;
 decltype(&MiniDumpWriteDump) writeDump;
 LPTOP_LEVEL_EXCEPTION_FILTER previous;
 LONG dumping;
-DWORD memoryInterval;
 
 void record(const char* message) {
     if (!logging) return;
@@ -67,7 +67,7 @@ void applyLAAPatch(const wchar_t* exe, const wchar_t* ini, const char* hash) {
     }
 }
 
-#include "dx10.h"
+#include "renderer.h"
 #include "audio.h"
 #include "runtime.h"
 #include "mouse.h"
@@ -153,8 +153,8 @@ DWORD WINAPI inspectDisplay(void*) {
     record(message);
     record(GetModuleHandleW(L"PhysXLoader.dll") ? "PhysXLoader loaded" : "PhysXLoader not detected");
     logMemory(true);
-    while (memoryInterval && IsWindow(hwnd)) {
-        Sleep(memoryInterval);
+    while (IsWindow(hwnd)) {
+        Sleep(30000);
         if (IsWindow(hwnd)) logMemory(true);
     }
     return 0;
@@ -185,10 +185,6 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     record(known ? "Steam build recognized" : "Unknown build, diagnostics only");
     if (known) applyLAAPatch(exe, ini, hash);
     rawEnabled = known && GetPrivateProfileIntW(L"Input", L"RawMouseInput", 1, ini) == 1;
-    latency::enabled = GetPrivateProfileIntW(L"Input", L"LowLatencyMenu", 1, ini) == 1;
-    menu::systemSpeed = GetPrivateProfileIntW(L"Input", L"UseSystemMenuSensitivity", 1, ini) == 1;
-    UINT speed = GetPrivateProfileIntW(L"Input", L"MenuMouseSpeed", 100, ini);
-    menu::speed = speed <= 400 ? int(speed) : 100;
     HMODULE pinned;
     if (rawEnabled && !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
             GET_MODULE_HANDLE_EX_FLAG_PIN, folder, &pinned)) rawEnabled = false;
@@ -197,8 +193,6 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
         record((laa::HasLargeAddressSpace() || laa::IsModuleLAA(GetModuleHandleW(nullptr)))
                ? "Large Address Aware enabled"
                : "Large Address Aware disabled");
-        DWORD seconds = GetPrivateProfileIntW(L"Diagnostics", L"MemoryInterval", 30, ini);
-        memoryInterval = seconds >= 5 && seconds <= 3600 ? seconds * 1000 : 0;
         HANDLE worker = CreateThread(nullptr, 0, inspectDisplay, nullptr, 0, nullptr);
         if (worker) CloseHandle(worker);
     }

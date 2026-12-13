@@ -1,7 +1,6 @@
 #pragma once
 #include "raw.h"
 #include "menu.h"
-#include "latency.h"
 
 template<class T, class Derived>
 struct InputProxy : T {
@@ -33,7 +32,6 @@ struct InputProxy : T {
 
 struct Mouse final : InputProxy<IDirectInputDevice8A, Mouse> {
     using InputProxy::InputProxy;
-    latency::MenuPacer pacer;
     HWND window{};
     bool relative{}, listening{};
     void detach() {
@@ -64,7 +62,6 @@ struct Mouse final : InputProxy<IDirectInputDevice8A, Mouse> {
     }
     HRESULT WINAPI GetDeviceState(DWORD size, LPVOID data) override {
         bool mouseState = relative && window && size == sizeof(DIMOUSESTATE2) && data;
-        if (mouseState && listening) pacer.before(window, data);
         HRESULT hr = real->GetDeviceState(size, data);
         if (FAILED(hr)) detach();
         else if (mouseState) {

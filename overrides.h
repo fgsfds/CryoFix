@@ -184,10 +184,45 @@ static bool stage(RenderEdits& edits, BYTE* image, double multiplier) {
 }
 }
 
+static bool safeModeRequested() {
+    int count = 0;
+    auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!args) return false;
+    bool safe = false;
+    for (int i = 1; i < count; ++i)
+        if (!_wcsicmp(args[i], L"--safe-mode")) safe = true;
+    LocalFree(args);
+    return safe;
+}
+
+static bool resolution(const wchar_t* ini, int& x, int& y) {
+    wchar_t value[64];
+    if (GetPrivateProfileStringW(L"Display", L"Resolution", L"0", value, 64, ini) == 63)
+        return false;
+    auto cursor = value;
+    auto spaces = [&] { while (*cursor == L' ' || *cursor == L'\t') ++cursor; };
+    auto number = [&] (int& result) {
+        spaces();
+        if (*cursor < L'0' || *cursor > L'9') return false;
+        result = 0;
+        while (*cursor >= L'0' && *cursor <= L'9') {
+            if (result > 9999) return false;
+            result = result * 10 + (*cursor++ - L'0');
+        }
+        spaces();
+        return true;
+    };
+    if (!number(x)) return false;
+    if (x == 0) return !*cursor || *cursor == L';';
+    if (*cursor != L'x' && *cursor != L'X') return false;
+    ++cursor;
+    return number(y) && (!*cursor || *cursor == L';');
+}
+
 static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullptr) {
     RenderEdits edits;
     Layout layout{};
-    const bool safe = GetPrivateProfileIntW(L"Display", L"SafeMode", 0, ini) == 1;
+    const bool safe = safeModeRequested();
     const bool recovery = !safe && GetPrivateProfileIntW(L"Compatibility", L"LowMemory", 0, ini) == 1;
     targets[0] = &video;
     targets[1] = &init;
@@ -210,12 +245,12 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
     desktop.dmSize = sizeof desktop;
     if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &desktop)) return fail("Cannot query primary display.");
     DWORD w = desktop.dmPelsWidth, h = desktop.dmPelsHeight;
-    int x = GetPrivateProfileIntW(L"Display", L"Width", 0, ini);
-    int y = GetPrivateProfileIntW(L"Display", L"Height", 0, ini);
+    int x = 0, y = 0;
+    bool parsed = safe || resolution(ini, x, y);
     bool windowed = safe || GetPrivateProfileIntW(L"Display", L"Borderless", 1, ini) != 0;
     bool skip = safe || GetPrivateProfileIntW(L"Display", L"SkipLogos", 1, ini) != 0;
     if (safe) { x = 800; y = 600; }
-    bool valid = x >= 800 && y >= 600 && DWORD(x) <= w && DWORD(y) <= h;
+    bool valid = parsed && x >= 800 && y >= 600 && DWORD(x) <= w && DWORD(y) <= h;
     if (valid && !windowed) {
         valid = false;
         DEVMODEW mode{};
@@ -225,7 +260,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
                 mode.dmBitsPerPel == desktop.dmBitsPerPel) { valid = true; break; }
     }
     if (!valid) {
-        if (x || y) record("Unsupported size, using desktop");
+        if (!parsed || x || y) record("Unsupported size, using desktop");
         x = int(w); y = int(h);
     }
     if (x < 800 || y < 600) return fail("Desktop too small.");
@@ -253,10 +288,11 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
     int base = option(L"BaseFOV", 80);
     if (safe || base < 50 || base > 110) base = 80;
     double factor = !safe && layout.aspect > 4.0/3 ? layout.aspect * 0.75 : 1;
-    double widthScale = option(L"HorPlus", 1) ? factor : 1;
-    double projection = world::factor(base, widthScale);
-    layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
-    layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
+    double projection = world::factor(base, factor);
+    layout.weaponScale = factor;
+    const bool fixUI = option(L"FixUI", 1) != 0;
+    layout.ui = fixUI ? 1/factor : 1;
+    layout.movies = fixUI;
     ice::enabled = layout.ui < 1 && ice::prepare(root,layout.ui);
     if (ice::enabled) {
         swprintf(material.full,MAX_PATH,L"%ls%ls",root,material.path);
@@ -268,12 +304,11 @@ static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullp
             layout.iceShader = true;
         }
     }
-#ifdef CRYOFIX_DX10
-    if (!safe) layout.liveSync = dx10::stage(edits,windowed,desktop.dmDisplayFrequency,ini);
+#ifdef CRYOFIX_RENDERER
+    if (!safe) layout.liveSync = renderer::stage(edits,windowed,desktop.dmDisplayFrequency,ini);
 #endif
-    layout.movies = option(L"FitMovies", 1) != 0;
     char fov[24], view[24];
-    snprintf(fov, sizeof fov, "%.5f", horizontal(base, widthScale));
+    snprintf(fov, sizeof fov, "%.5f", horizontal(base, factor));
     snprintf(view, sizeof view, "%.5f", horizontal(54, layout.weaponScale));
     Setting script[] = {{"r.windowed", windowed ? "1" : "0", 0}, {"r.showlogos", skip ? "0" : "1", 0}, {"r.fovweapon", view, 0}};
     int settings = recovery ? int(sizeof cfg / sizeof *cfg) : 3 + (physics != 0) + (physics >= 2);

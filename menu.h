@@ -1,8 +1,6 @@
 #pragma once
 
 namespace menu {
-int speed = 100;
-bool systemSpeed = true;
 
 // Linear Windows pointer gain with Enhance pointer precision off.
 // Keep fractional pixels until the game draws the cursor.
@@ -14,7 +12,6 @@ constexpr double pointerGain(int level) {
 }
 
 double sensitivity() {
-    if (!systemSpeed) return 1.0;
     static ULONGLONG refresh;
     static int level = -1;
     ULONGLONG now = GetTickCount64();
@@ -25,8 +22,8 @@ double sensitivity() {
         if (value != level) {
             level = value;
             char line[128];
-            snprintf(line, sizeof line, "Menu Windows pointer speed %d, linear gain %.5f, trim %d%%",
-                     level, pointerGain(level), speed);
+            snprintf(line, sizeof line, "Menu Windows pointer speed %d, linear gain %.5f",
+                     level, pointerGain(level));
             record(level ? line : "Windows mouse speed unavailable, using unit gain");
         }
     }
@@ -34,12 +31,12 @@ double sensitivity() {
 }
 
 float advance(float position, LONG delta, int units, int pixels, double gain) {
-    double next = position + double(delta) * units * speed * gain / (100.0 * pixels);
+    double next = position + double(delta) * units * gain / pixels;
     return next < 0 ? 0.f : next > units ? float(units) : float(next);
 }
 
 bool move(DIMOUSESTATE2& state, float visible, float& x, float& y, int width, int height, double gain = 1.0) {
-    if (visible != 1.f || !speed || width <= 0 || height <= 0 ||
+    if (visible != 1.f || width <= 0 || height <= 0 ||
         !(x >= 0 && x <= 1024 && y >= 0 && y <= 768)) return false;
     x = advance(x, state.lX, 1024, width, gain);
     y = advance(y, state.lY, 768, height, gain);
@@ -50,7 +47,7 @@ bool move(DIMOUSESTATE2& state, float visible, float& x, float& y, int width, in
 }
 
 void update(HWND window, DIMOUSESTATE2& state) {
-    if (!speed || (!state.lX && !state.lY) || GetForegroundWindow() != window) return;
+    if ((!state.lX && !state.lY) || GetForegroundWindow() != window) return;
 
     // Only the fingerprinted Steam engine's own input buffer and script slots.
     // Addresses below are offsets from the loaded module, not file offsets.
