@@ -15,6 +15,7 @@ if(MINGW)
 endif()
 install(TARGETS dinput8 CryoFixDisplay RUNTIME DESTINATION .)
 install(FILES CryoFix.ini Check-CryoFix.ps1 README.md DESTINATION .)
+install(DIRECTORY docs/screenshots DESTINATION docs)
 
 include(CTest)
 if(BUILD_TESTING)

@@ -1,92 +1,148 @@
-# CryoFix 0.5.4
+# CryoFix
 
-Windows x86 display and startup tools for Cryostasis on Steam (app 7850). The display utility prepares settings before Steam starts the game. The optional DirectInput proxy supplies raw mouse movement, logs the resulting game window and collects crash diagnostics.
+A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-## Quick start
+**v0.5.4** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
-1. Close Cryostasis. Extract the release beside the installed Cryostasis.exe. Keep any third-party dinput8.dll in place and omit the CryoFix DLL if there is a conflict. Save any previous CryoFix.ini before upgrading.
-2. Run **CryoFixDisplay.exe** and enter **1** to apply the defaults and [start through Steam](steam://rungameid/7850). Option 2 applies settings without launching. The tool checks the executable SHA-256 before making edits.
-3. On subsequent launches, use Steam normally. Run the utility again after changing displays, editing the INI or changing video options in game. The video menu displays the configured aspect ratio. Use CryoFixDisplay to change the ratio and resolution together.
+![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
-## Raw mouse input
+## How to install
 
-RawMouseInput=1 under [Input] is the default. The DLL reads relative WM_INPUT counts from the DirectInput thread and passes their sum to the game once per mouse poll. CryoFix adds no acceleration, smoothing or frame-time scaling. It preserves the wheel, buttons, keyboard and Windows pointer settings. Game sensitivity and scripted camera limits still apply.
+> [!NOTE]
+> CryoFix targets the **English Steam release** (App ID 7850) on Windows. Keep the original 32-bit game executable and the legacy PhysX runtime installed. CryoFix leaves the executable and save files untouched.
 
-UseSystemMenuSensitivity=1 under [Input] follows the Windows pointer speed slider in menus only. CryoFix reads the speed at most once per second during movement and applies the linear multiplier without Enhance pointer precision. It leaves Windows settings untouched. Set UseSystemMenuSensitivity=0 to return to one pixel per count. MenuMouseSpeed scales either mode by a percentage from 1 to 400, with 100 as the default. Set it to 0 for the original game scaling. This requires RawMouseInput=1. CryoFix updates the live script coordinates used for drawing and hit testing. The cursor is still drawn by the game, so frame latency can remain. Restart after changes.
+1. Close the game. In Steam, right-click **Cryostasis** and choose **Manage → Browse local files**.
+2. Extract the CryoFix package beside `Cryostasis.exe`. If upgrading, save a copy of your [CryoFix.ini](CryoFix.ini) first. Keep the existing `.CryoFix.bak` files.
+3. Run **CryoFixDisplay.exe**. Enter **1** to apply the defaults and play through Steam, or **2** to apply without launching.
+4. Launch through Steam as usual from then on. After upgrading, run option **2** again to regenerate the menu scripts.
 
-LowLatencyMenu=1 under [Input] enables a short GPU wait before polling the mouse in visible, focused Direct3D 9 menus. This lets movement arriving during the wait affect the upcoming frame. It requires RawMouseInput=1 and a high-resolution waitable timer. It leaves VSync, gameplay sensitivity and the software cursor unchanged. The polling loop targets a 5 ms budget and falls back after eight consecutive timeouts or a query failure. If menu performance drops, set LowLatencyMenu=0 and restart. The log reports when D3D9 pacing activates.
+> [!WARNING]
+> If another mod already supplies `dinput8.dll`, keep its DLL and omit the CryoFix DLL. Display and widescreen settings still work. Raw input, menu latency control and crash diagnostics require the CryoFix DLL.
 
-With logging enabled, move the mouse while the game has focus and look for **Raw relative mouse counts delivered** in CryoFix.log. Until relative movement arrives, or when raw input is unavailable, the DLL passes through DirectInput. Set RawMouseInput=0 and restart to disable the wrapper. No display setup is needed for input changes.
+## Features
 
-## Memory and PhysX compatibility
+### Widescreen and ultrawide menus
 
-The supported Steam executable has about 2 GiB of virtual address space. Enabling Large Address Aware on this exact build caused Steam application load error 3:0000065432 before DirectInput initialized. Restoring the stock executable fixed startup. CryoFix detects this modified build and leaves the executable untouched.
+| Original UI · 2560 × 1440 | CryoFix · 2560 × 1440 |
+|:---:|:---:|
+| ![FixUI off. The diary and lettering stretch horizontally across the window.](docs/screenshots/menu-16x9-original.png) | ![FixUI on. The diary retains its original proportions and snow fills the side margins.](docs/screenshots/menu-16x9-fixed.png) |
 
-Option 5 (--low-memory) applies the display and widescreen settings plus low diffuse, normal and specular texture quality, disables anti-aliasing and water reflections, requests CPU physics and disables fluids. Use it to troubleshoot texture allocation or fluid failures. It trades visual detail for lower resource demands and does not repair leaks. These changes persist. Option 4 restores the original settings, after which you can reapply the normal profile.
+Both screenshots use the same resolution. Compare the width of the **Continue** lettering and the shape of the paper clip above the logo.
 
-Set PhysXMode under [Compatibility] in CryoFix.ini, then apply with option 1 or 2. These are game configuration workarounds. The legacy PhysX runtime must still be installed.
+- **`FixUI=1`** keeps the diary at its original 4:3 proportions. The logo sits partly behind the dark panel, and the clickable areas follow the repositioned controls.
+- Narrow strips of the snowy background repeat in alternating directions under the falling snow. Some repetition remains visible at 32:9.
+- CryoFix also adjusts selected HUD elements, interaction graphics and event text. Set `FixUI=0` to use the original UI scaling.
 
-| Mode | Behavior |
+### Resolution and borderless mode
+
+Leave `Width` and `Height` at **0** to use your primary desktop resolution. For a custom size, edit both values in `CryoFix.ini`. For example, a 3440 × 1440 monitor can use the following settings.
+
+```ini
+[Display]
+Width=3440
+Height=1440
+Borderless=1
+SkipLogos=1
+```
+
+- **`Borderless=1`** uses a borderless window at the desktop refresh rate. A smaller window opens at the top left. Set it to `0` for exclusive fullscreen.
+- **`SkipLogos=1`** skips the startup logos. Set it to `0` to play them.
+- Sizes below 800 × 600, larger than the desktop or unavailable in exclusive mode fall back to the desktop size. Shader Model 4 may ignore windowed mode.
+
+Run option **2** after switching monitors or changing in-game video settings. CryoFix sets the resolution and aspect ratio together.
+
+### Field of view and cutscenes
+
+The camera and the first-person model have separate fields of view. To see more of the world, adjust `BaseFOV`. To change how the hands and held items are framed, use `ScaleViewmodel`.
+
+| Setting in `[Widescreen]` | Default | Effect |
+|---|---|---|
+| `BaseFOV` | `80` | Horizontal camera angle at 4:3, in whole degrees from 50 to 110. |
+| `HorPlus` | `1` | Keeps the vertical view steady and expands the horizontal view on wider screens. Use `0` for a fixed horizontal angle. |
+| `ScaleViewmodel` | `1` | Applies widescreen correction to each first-person model and the 3D gauge using its own original angle. Use `0` to keep those original angles. |
+| `FitMovies` | `1` | Fits scripted 16:9 movies inside the screen and prevents negative letterbox bars. |
+
+With `BaseFOV=80` and `HorPlus=1`, the calculated horizontal view is **96.42° at 16:9** and **112.33° at 2560 × 1080**. Scripted cameras, zoom and settings stored in saves can differ.
+
+### Raw mouse input
+
+**`RawMouseInput=1`** uses relative mouse movement without adding acceleration, smoothing or frame-time scaling. In-game sensitivity and scripted camera limits still apply. Buttons, scrolling and the keyboard continue through DirectInput.
+
+The following settings affect the **menu only**. They require raw input.
+
+| Setting in `[Input]` | Default | Effect |
+|---|---|---|
+| `UseSystemMenuSensitivity` | `1` | Follows the Windows pointer speed slider without applying Enhance pointer precision. Set to `0` for one pixel per count at 100% speed. |
+| `MenuMouseSpeed` | `100` | Percentage of the selected speed. Try `75` for a slower cursor or `125` for a faster one. Accepts 1–400. Use `0` for the game's original scaling. |
+| `LowLatencyMenu` | `1` | In focused Direct3D 9 menus, briefly waits for earlier GPU work before sampling movement. Keeps the game-drawn cursor and your VSync setting. |
+
+The latency option uses a high-resolution timer and a 5 ms polling budget. It falls back after eight consecutive timeouts or a query failure. If the menu stutters, try `LowLatencyMenu=0`. Input timing was tested at 120 Hz. End-to-end display latency has not been measured.
+
+### Applying your settings
+
+| Changed in `CryoFix.ini` | What to do |
 |---|---|
-| 0 | Preserve current values. This is the default and does not undo an earlier profile. |
-| 1 | Request CPU physics and leave the current fluid setting alone. |
-| 2 | Request CPU physics and disable fluids. Try this for fluid creation failures. Some effects will be absent. |
-| 3 | Request hardware physics and enable fluids. Actual acceleration depends on runtime and driver support. |
+| `[Display]`, `[Widescreen]`, `[Compatibility]` | Close the game and run **CryoFixDisplay.exe → 2**. |
+| `[Input]`, `[Diagnostics]` | Restart the game through Steam. |
 
-All profiles leave cloth and shader model alone. In-game options can change the values. Mode 2 has not been validated through the affected chapters.
+## Troubleshooting
 
-## Display options
+### The game starts with a black screen
 
-| CryoFix.ini key | Default | Behavior |
+Run **CryoFixDisplay.exe → 3** for an 800 × 600 window with startup logos disabled. Launch through Steam. Use option **2** to reapply your preferred settings.
+
+### The game crashes while loading or creating fluid effects
+
+The stock game has about **2 GiB of virtual address space**. Option **5** applies a persistent low-memory profile. It lowers diffuse, normal and specular texture quality, turns off anti-aliasing and water reflections, requests CPU physics and disables fluids. This can reduce memory demand. It does not repair engine leaks.
+
+To test physics separately, change `PhysXMode` under `[Compatibility]` and apply with option **2**.
+
+| Value | Physics | Fluids |
 |---|---|---|
-| Width, Height | 0, 0 | Use the current primary desktop size. Set both for a custom size. |
-| Borderless | 1 | Use the game's borderless window at the desktop refresh rate. A smaller size opens at the top left. Set 0 for exclusive fullscreen. |
-| SkipLogos | 1 | Skip startup logos. Set 0 to show them. |
+| `0` (default) | Keep current setting | Keep current setting |
+| `1` | Request CPU | Keep current setting |
+| `2` | Request CPU | Disable |
+| `3` | Request hardware acceleration | Enable |
 
-The tool writes width, height and the computed ratio to `config.cfg`, plus window and logo flags to `Data\Scripts\init.cfg`. Invalid sizes, sizes below 800x600 or larger than the desktop, and exclusive modes absent from Windows' list fall back to the desktop size. No system refresh rate change is requested. Shader Model 4 may ignore windowed mode. The tool preserves shader and physics settings. High-frame-rate gameplay behavior is unchanged.
+Hardware acceleration depends on runtime and driver support. Disabling fluids removes some effects. These profiles leave cloth and shader model settings unchanged. Returning to `0` preserves the current values, including any earlier profile. See [Uninstall](#uninstall) for the full restore procedure.
 
-## Widescreen options
+> [!CAUTION]
+> The tested Large Address Aware modification caused Steam application load error `3:0000065432` before CryoFix initialized. Restore the stock Steam executable if you encounter this error.
 
-These settings use the [Widescreen] section of CryoFix.ini. Run CryoFixDisplay again after changes.
+### Setup rejects a file
 
-| Key | Default | Behavior |
+The utility verifies the executable and twelve original scripts. It checks generated scripts for manual edits before replacing them. Keep other script mods separate and preserve any edits before restoring files. Run `CryoFixDisplay.exe --preview` to check the proposed settings without writing them.
+
+### Checking the log and reporting a crash
+
+Run `.\Check-CryoFix.ps1` in PowerShell from the game directory to check expected DLL locations, executable flags and display settings. File presence alone cannot establish PhysX compatibility.
+
+| Setting in `[Diagnostics]` | Default | Output |
 |---|---|---|
-| BaseFOV | 80 | Horizontal camera angle at 4:3 in whole degrees from 50 to 110. |
-| HorPlus | 1 | Preserve vertical framing above 4:3. Set 0 for a fixed horizontal angle. |
-| ScaleViewmodel | 1 | Adapt each first-person model and 3D gauge from its authored angle. |
-| FixUI | 1 | Center the 4:3 notebook, extend its snowy margins across wide screens, adjust labels, event messages, interaction art and pointer coordinates. Set 0 to use stock UI coordinates. |
-| FitMovies | 1 | Fit scripted 16:9 video rectangles and skip negative letterbox bars on wide screens. |
+| `EnableLogging` | `1` | Appends build, display, input and memory information to `CryoFix.log`. |
+| `MemoryInterval` | `30` | Seconds between virtual address space samples, from 5 to 3600. Use `0` to stop periodic samples. |
+| `EnableCrashDumps` | `1` | Attempts to save a local `CryoFix-*.dmp` on an unhandled exception. |
 
-The main menu keeps the original logo partly behind the dark panel. CryoFix mirrors narrow strips of the installed background along both sides, under the animated snow. No replacement textures are needed. Run option 2 after upgrading to regenerate the menu scripts.
+After moving the mouse, look for `Raw relative mouse counts delivered` in the log. The memory figures describe the process address space and largest free region, not video memory. Early startup failures can occur before logging begins.
 
-For an 80-degree baseline, the tool computes 96.42 degrees at 16:9 and 112.33 at 64:27. It updates the default camera and scripted resets after movies and in two late levels. Authored cutscene cameras, zoom effects and values embedded in existing saves may differ.
+When reporting a crash, include the level, steps to reproduce, resolution, PhysX mode and the relevant log lines. **Keep dumps private.** They can contain process memory. CryoFix uploads nothing.
 
-This is a preview for the matching English Steam installation. Alongside the two configuration files, the utility checks twelve original scripts by SHA-256 and generates edits locally. They cover the menu, GUI, first-person model definitions, movie transitions, BIOS90 and BIOS91. Unrecognized scripts and hand-edited generated files stop the operation before replacement. Keep other script mods separate. A failed replacement triggers rollback. If rollback itself fails, use the adjacent backups.
+## Uninstall
 
-The main menu was visually checked in ultrawide windows. The camera and movie calculations were checked on file copies. Gameplay framing, every menu hit target, HUD elements and individual cinematics still need playtesting.
+> [!WARNING]
+> Option **4** restores the first backups of the scripts, `config.cfg` and `Data\Scripts\init.cfg`. This discards later changes to controls, audio and video settings. Save a copy of your current settings first.
 
-## Recovery and removal
+1. Close the game and run **CryoFixDisplay.exe → 4**. Keep the adjacent `.CryoFix.bak` files together until restoration succeeds.
+2. To keep CryoFix with normal settings, review your INI and run option **2**. To uninstall, remove only the CryoFix files you installed.
 
-- Option 3 requests 800x600 windowed with logos off. Then launch from Steam.
-- Option 4 restores the original scripts and both configuration files. **This discards later settings changes, including controls and audio.** Save newer files first if needed. The originals are retained beside their respective files with the suffix `.CryoFix.bak`. Keep the backups together. To reset the baseline, move all backups elsewhere before applying again.
-- To uninstall, restore with option 4, then remove the CryoFix files you installed. Saves are never patched.
-- Command-line options are `--preview` (read only), `--apply`, `--safe` and `--restore`. These commands do not launch the game. Run `./Check-CryoFix.ps1` in PowerShell from the game folder for dependency checks.
+## Building from source
 
-## Diagnostics
+<details>
+<summary>Windows x86 build, tests and command-line options</summary>
 
-In the INI, set EnableLogging or EnableCrashDumps to 0 to disable that feature. Both default to 1. Restart after changes. Unknown executable hashes receive diagnostics only.
+With Zig 0.14.1, run `.\build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in `build-zig` and tests mouse handling, DirectInput creation and synthetic crash reporting.
 
-The proxy reports free and total process virtual address space and the largest free region at startup. MemoryInterval sets the sampling period in seconds from 5 through 3600. Zero disables periodic samples. This measures virtual memory, not GPU memory. Logs stay in the game directory and append between runs. Remove old logs when the game is closed if necessary.
-
-The checker tests file presence in the game, Windows x86 system and local PATH directories. It does not load libraries or validate PhysX compatibility. It also reports the Large Address Aware flag and warns about mismatched display settings.
-
-The DLL initializes on the first DirectInput call. Earlier startup failures can leave no log. Logs and dumps require write access and are never uploaded. Treat dumps as private because they can include process memory. The exception filter writes a best-effort normal minidump and chains to the previous filter. Handled errors, process termination, hangs and later filter replacements can prevent capture.
-
-## Build and test
-
-Use Zig 0.14.1 on Windows with `./build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in build-zig and checks mouse counts, DirectInput creation and a synthetic exception through the installed filter. The test executable is named Cryostasis.exe to exercise host detection. **Never copy the test executable into the game directory.**
-
-Alternative Visual Studio build with the C++ desktop workload and Windows SDK
+For Visual Studio with the C++ desktop workload and Windows SDK, run the following from the repository root.
 
 ```powershell
 cmake -S . -B build -A Win32
@@ -95,6 +151,22 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix build/package
 ```
 
-Run `./tests/display.ps1 -GameDir <game-directory>` with the game closed to test file edits on temporary copies. The custom mode test expects a desktop of at least 1280x720.
+Run `.\tests\display.ps1 -GameDir '<game-directory>'` with the game closed. The display tests use temporary copies and expect a desktop of at least 1280 × 720.
 
-Distribute only CryoFixDisplay.exe, the DLL, INI, checker and README. No game assets are required to build.
+**Never install the test executable named `Cryostasis.exe`.** The runtime files are `CryoFixDisplay.exe`, `dinput8.dll` and `CryoFix.ini`. Include `Check-CryoFix.ps1`, this README and `docs/screenshots` for the illustrated guide.
+
+| Command-line switch | Equivalent action |
+|---|---|
+| `--preview` | Read-only configuration check |
+| `--apply` | Option 2 |
+| `--safe` | Option 3 |
+| `--restore` | Option 4 |
+| `--low-memory` | Option 5 |
+
+None of these switches launches the game.
+
+</details>
+
+## Acknowledgments
+
+The presentation of this guide takes inspiration from Wemino's [EchoPatch](https://github.com/Wemino/EchoPatch), [MarkerPatch](https://github.com/Wemino/MarkerPatch), [MadnessPatch](https://github.com/Wemino/MadnessPatch) and [VorpalFix](https://github.com/Wemino/VorpalFix). Screenshots were captured in the Steam edition of *Cryostasis*.
