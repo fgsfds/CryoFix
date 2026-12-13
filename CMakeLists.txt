@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(CryoFix VERSION 0.6.5 LANGUAGES CXX)
+project(CryoFix VERSION 0.6.6 LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "CryoFix requires Windows x86. Use -A Win32 with Visual Studio.")
 endif()

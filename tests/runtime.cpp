@@ -22,7 +22,35 @@ static bool prepareFixture() {
     return true;
 }
 
+static bool testGauges() {
+    static BYTE site[] = {0xd9,0x1c,0x24, 0xd9,0x04,0x24, 0xd9,0xc0, 0xd9,0xe8, 0xde,0xf1};
+    if (!correctProjection(site,.75f) || correctProjection(site,.5f)) return false;
+    float* scaleAddress;
+    memcpy(&scaleAddress,site+2,sizeof scaleAddress);
+    if (site[0]!=0xd9 || site[1]!=0x05 || site[6]!=0xd8 || site[7]!=0xf1 ||
+        *scaleAddress!=.75f) return false;
+    static Config out{L"test"};
+    Layout l{};
+    l.weaponScale = 4.0/3;
+    const double scales[] = {1., .75, .5625};
+    for (double scale : scales) {
+        l.ui = scale;
+        out.length = 0;
+        if (!renderLine(out,Gauges,517,"      vector.x = wp_movex\r\n",l) ||
+            !renderLine(out,Viewmodel,1405,"   r.fovweapon = 45\r\n",l)) return false;
+        if (scale == 1) {
+            if (strstr(out.output,"wp_movez")) return false;
+        } else {
+            if (!strstr(out.output,"gui_index != PlayerCurrentWeapon") ||
+                !strstr(out.output,"r.fovweapon = 45\r\n") ||
+                !strstr(out.output,scale == .75 ? "0.1380712" : "0.3221661")) return false;
+        }
+    }
+    return true;
+}
+
 int main(int argc, char** argv) {
+    if (!testGauges()) return 13;
     DWORD n = GetCurrentDirectoryW(MAX_PATH, folder);
     if (!n || n > MAX_PATH-70) return 1;
     wcscat(folder, L"\\");

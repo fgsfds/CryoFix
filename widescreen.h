@@ -4,7 +4,7 @@
 
 // This manifest describes the English Steam scripts. Generate from verified
 // originals on each run so applying twice never scales coordinates twice.
-enum Script { Movie, Finale, Scene, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Count };
+enum Script { Movie, Finale, Scene, Viewmodel, Menu, Options, Widgets, Saves, Credits, Hud, Events, Video, Gauges, Count };
 #define SCRIPT(path, hash) {L"Data\\" path, hash}
 static Config scripts[] = {
     SCRIPT(L"Scripts\\game\\movie_proc.s", "7b5fb85f88780af27953b63509f55643863b000295c6fe1b9334c15079117334"),
@@ -19,6 +19,7 @@ static Config scripts[] = {
     SCRIPT(L"Scripts\\gui\\gui.cfg", "11c37ca00e55f910a4068d5cae46bd425592e5090ed1be657522c7651a59b5e8"),
     SCRIPT(L"Scripts\\gui\\showevent.cfg", "583f7d13946a780d8934c16bf8097a675f9f56c5d83e7619ffe9f3f5f5299b52"),
     SCRIPT(L"Scripts\\gui\\video.cfg", "783812a48d9c3e2bdbadb1f88ecda9d247c0f8f1a94b5a51fddccc8c2d1c67c2"),
+    SCRIPT(L"Scripts\\gui\\showweapon.cfg", "65db9a47132e8f6393771c5e3311f0e53b2b7b5ccfeea8edf991027421d5585f"),
 };
 #undef SCRIPT
 static_assert(sizeof scripts / sizeof *scripts == Count);
@@ -52,7 +53,23 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
     if (!strncmp(s, "//", 2)) return append(file, "%s", raw);
     if (id <= Scene && !strncmp(s, "r.fov = 80", 10))
         return append(file, " r.fov = %.5f\r\n", l.camera);
-    if (id == Viewmodel && l.weaponScale != 1) {
+    // CalcGUIMovement saves ax here. Translate by the extra half-frustum
+    // at each gauge's depth before camera rotation, including the 60° heater.
+    if (id == Gauges && number == 517 && l.ui < 1) {
+        double extra = 1/l.ui - 1;
+        return append(file,
+            "      vector.x = wp_movex\r\n"
+            "      if (gui_index != PlayerCurrentWeapon)\r\n"
+            "      {\r\n"
+            "         ax = wp_movez * %.7f\r\n"
+            "         if (r.fovweapon = 60) ax = wp_movez * %.7f\r\n"
+            "         if (wp_movex < 0) vector.x += ax\r\n"
+            "         if (wp_movex > 0) vector.x -= ax\r\n"
+            "      }\r\n", extra*tan(3.141592653589793/8), extra*tan(3.141592653589793/6));
+    }
+    // From ctype_Indicator.Init onward these are HUD objects. Keep their
+    // authored FOVs when the projection already corrects the aspect ratio.
+    if (id == Viewmodel && (number < 1378 || l.ui == 1) && l.weaponScale != 1) {
         int base;
         if (sscanf(s, "r.fovweapon = %d", &base) == 1 && base > 0 && base < 180)
             return append(file, " r.fovweapon = %.5f\r\n", horizontal(base, l.weaponScale));

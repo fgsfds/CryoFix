@@ -98,7 +98,32 @@ static bool preservePreferences(const Setting* cfg, int count) {
     return found == count;
 }
 
-static bool prepare(const wchar_t* root, const wchar_t* ini) {
+// The engine uses a fixed 4:3 projection for its 3D HUD and first-person
+// models. Keep the vertical scale and the world camera untouched.
+static bool correctProjection(BYTE* site, float scale) {
+    static float width;
+    static constexpr BYTE original[] = {
+        0xd9,0x1c,0x24, 0xd9,0x04,0x24, 0xd9,0xc0, 0xd9,0xe8, 0xde,0xf1
+    };
+    if (memcmp(site, original, sizeof original)) return false;
+
+    // ST(0) already contains the rounded tan(fov/2). Replace the redundant
+    // spill/reload and reciprocal with fld [width], fdiv st(0),st(1).
+    // Leave the tangent on the stack for the vertical projection.
+    BYTE code[] = {0xd9,0x05,0,0,0,0, 0xd8,0xf1, 0x90,0x90,0x90,0x90};
+    static_assert(sizeof code == sizeof original && sizeof(void*) == 4);
+    float* value = &width;
+    memcpy(code+2, &value, sizeof value);
+    DWORD old, unused;
+    if (!VirtualProtect(site, sizeof code, PAGE_EXECUTE_READWRITE, &old)) return false;
+    width = scale;
+    memcpy(site, code, sizeof code);
+    FlushInstructionCache(GetCurrentProcess(), site, sizeof code);
+    VirtualProtect(site, sizeof code, old, &unused);
+    return true;
+}
+
+static bool prepare(const wchar_t* root, const wchar_t* ini, BYTE* image = nullptr) {
     Layout layout{};
     const bool safe = GetPrivateProfileIntW(L"Display", L"SafeMode", 0, ini) == 1;
     const bool recovery = !safe && GetPrivateProfileIntW(L"Compatibility", L"LowMemory", 0, ini) == 1;
@@ -199,6 +224,11 @@ static bool prepare(const wchar_t* root, const wchar_t* ini) {
     if (!safe) {
         for (int i = 0; i < Count; ++i)
             if (!transform(Script(i), layout)) return fail("Script override too large");
+    }
+    if (image && layout.ui < 1) {
+        if (!correctProjection(image + 0x7a8f7, float(layout.ui)))
+            return fail("Unexpected 3D HUD projection");
+        record("Corrected 3D HUD projection");
     }
     char details[256];
     snprintf(details, sizeof details, "Runtime %dx%d %s, logos %s, FOV %s, viewmodel %s, UI %.2f%%, PhysX %s%s%s",

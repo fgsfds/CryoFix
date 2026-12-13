@@ -21,7 +21,7 @@ static BOOL CALLBACK prepareFiles(PINIT_ONCE, PVOID, PVOID*) {
 #ifdef CRYOFIX_AUDIO
     audio::install(ini);
 #endif
-    ready = prepare(folder, ini);
+    ready = prepare(folder, ini, reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)));
     if (!ready) {
         // Never overwrite a working profile after a failed validation.
         swprintf(profile, MAX_PATH, L"%lsCryoFix.fallback.cfg", folder);

@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.5** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.6** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -43,7 +43,7 @@ Both screenshots use the same resolution. Compare the width of the **Continue** 
 
 - **`FixUI=1`** keeps the diary at its original 4:3 proportions. The logo sits partly behind the dark panel, and the clickable areas follow the repositioned controls.
 - CryoFix samples the ice colors along the original diary’s edges and generates a continuous snow texture in memory. Each side has its own pattern, with the game’s animated snowfall across the full screen. If the original background has been modified, CryoFix stretches one margin per side.
-- CryoFix also adjusts selected HUD elements, interaction graphics and event text. Set `FixUI=0` to use the original UI scaling.
+- On widescreen displays, `FixUI=1` keeps the heat gauge round and anchors the 3D HUD to the screen edges. It also adjusts interaction graphics and event text. Set `FixUI=0` to use the original UI scaling.
 
 ### Resolution and borderless mode
 
@@ -79,7 +79,7 @@ The camera and the first-person model have separate fields of view. To see more 
 |---|---|---|
 | `BaseFOV` | `80` | Horizontal camera angle at 4:3, in whole degrees from 50 to 110. |
 | `HorPlus` | `1` | Keeps the vertical view steady and expands the horizontal view on wider screens. Use `0` for a fixed horizontal angle. |
-| `ScaleViewmodel` | `1` | Applies widescreen correction to each first-person model and the 3D gauge using its own original angle. Use `0` to keep those original angles. |
+| `ScaleViewmodel` | `1` | Widens the field of view for hands and held items. Use `0` to keep their original angles. The 3D HUD uses its original angles with `FixUI=1`. |
 | `FitMovies` | `1` | Fits scripted 16:9 movies inside the screen and prevents negative letterbox bars. |
 
 With `BaseFOV=80` and `HorPlus=1`, the calculated horizontal view is **96.42° at 16:9** and **112.33° at 2560 × 1080**. Scripted cameras, zoom and settings stored in saves can differ.
@@ -140,7 +140,7 @@ The check runs when DirectInput starts. If Windows or Steam stops the game befor
 
 ### The menu still looks stretched
 
-Check `CryoFix.log` for **Runtime overrides disabled**. CryoFix checks the executable and thirteen original scripts, including the game's preference writer. A mismatched script, invalid profile or unsupported setting can prevent the overrides from activating. Restore original scripts and try moving `CryoFix.user.cfg` aside. If validation fails on a recognized installation, settings writes go to `CryoFix.fallback.cfg` to protect the original config and your existing profile.
+Check `CryoFix.log` for **Runtime overrides disabled**. CryoFix checks the executable and fourteen original scripts, including the game's preference writer. A mismatched script, invalid profile or unsupported setting can prevent the overrides from activating. Restore original scripts and try moving `CryoFix.user.cfg` aside. If validation fails on a recognized installation, settings writes go to `CryoFix.fallback.cfg` to protect the original config and your existing profile.
 
 ### Checking the log and reporting a crash
 
