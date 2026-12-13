@@ -6,6 +6,10 @@ A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
+[Download the latest Windows prerelease](https://github.com/fgsfds/CryoFix/releases/tag/prerelease)
+
+Each successful build of the current `main` commit updates this prerelease. The ZIP contains only `dinput8.dll` and the default `CryoFix.ini`. Back up your custom INI before extracting it.
+
 ## How to install
 
 > [!NOTE]
@@ -161,7 +165,7 @@ Close the game and move the CryoFix `dinput8.dll` out of the game directory. The
 <details>
 <summary>Windows x86 build and tests</summary>
 
-With Zig 0.14.1, run `.\build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in `build-zig` and tests mouse handling, DirectInput creation and synthetic crash reporting.
+With Zig 0.14.1, run `.\build-zig.ps1 -Zig 'C:\path\to\zig.exe'`. The script builds in `build-zig` and tests mouse handling, audio, LAA, DirectInput creation and synthetic crash reporting. Run `.\tests\fixture.ps1` afterward to test virtual file reads without an installed game.
 
 For Visual Studio with the C++ desktop workload and Windows SDK, run the following from the repository root.
 

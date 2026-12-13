@@ -1,0 +1,46 @@
+name: CryoFix prerelease
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Never cancel a release while its download is being replaced.
+concurrency:
+  group: cryofix-prerelease
+  cancel-in-progress: false
+
+jobs:
+  win32:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Zig 0.14.1
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --target "$env:RUNNER_TEMP/zig" ziglang==0.14.1
+
+      - name: Build x86 DLL and run tests
+        shell: pwsh
+        run: |
+          ./build-zig.ps1 -Zig "$env:RUNNER_TEMP/zig/ziglang/zig.exe"
+          ./tests/fixture.ps1
+
+      - name: Package the DLL and default settings
+        shell: pwsh
+        run: |
+          Compress-Archive -LiteralPath build-zig/dinput8.dll,build-zig/CryoFix.ini -DestinationPath CryoFix-win32.zip
+
+      - name: Publish the current main commit
+        uses: actions/github-script@v8
+        with:
+          script: |
+            await require('./.github/scripts/prerelease.cjs')({github, context, core})

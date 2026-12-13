@@ -9,13 +9,27 @@ void record(const char* message) { puts(message); }
 #include "../runtime.h"
 }
 
-int main() {
+// Exercise the same virtual-file readers on machines without the game.
+static bool prepareFixture() {
+    static Config fixture{L"fixture.cfg"};
+    swprintf(fixture.full,MAX_PATH,L"%ls%ls",folder,fixture.path);
+    if (!fixture.read(fixture.full)) return false;
+    Setting settings[] = {{"@v.sx","2560",0},{"@v.sy","1440",0}};
+    if (!fixture.edit(settings,2) || strcmp(settings[0].original,"800") ||
+        strcmp(settings[1].original,"600") || !strstr(fixture.output,"@v.sx = 2560") ||
+        !strstr(fixture.output,"@v.sy = 1440") || !strstr(fixture.output,"@audio_volume = 80")) return false;
+    targets[0] = &fixture;
+    return true;
+}
+
+int main(int argc, char** argv) {
     DWORD n = GetCurrentDirectoryW(MAX_PATH, folder);
     if (!n || n > MAX_PATH-70) return 1;
     wcscat(folder, L"\\");
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
-    if (!prepare(folder, ini)) return 2;
+    bool fixture = argc == 2 && !strcmp(argv[1],"--fixture");
+    if (fixture ? !prepareFixture() : !prepare(folder, ini)) return 2;
     // Use the same readers as the DLL without modifying the test process imports.
     InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
     recognized = ready = true;
