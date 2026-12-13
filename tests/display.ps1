@@ -17,7 +17,7 @@ function Invoke-Case([string[]]$Ini, [string[]]$Patterns, [bool]$Success = $true
 }
 Push-Location -LiteralPath $root
 try {
-    $files = @('Data\Textures\Interface\Menu\mainmenu_background.dds','config.cfg','Data\Scripts\init.cfg','Data\Scripts\game\saveconfig.s') + $scripts
+    $files = @('Data\Scripts\description\Materials\Default\Menu.cfg','Data\Textures\Interface\Menu\mainmenu_background.dds','config.cfg','Data\Scripts\init.cfg','Data\Scripts\game\saveconfig.s') + $scripts
     $hashes = @{}
     foreach ($file in $files) {
         New-Item -ItemType Directory -Path (Split-Path "$root\$file") -Force | Out-Null

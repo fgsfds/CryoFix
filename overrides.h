@@ -60,7 +60,8 @@ static Config saveScript{L"Data\\Scripts\\game\\saveconfig.s",
 
 #include "widescreen.h"
 
-static Config* targets[Count + 3];
+static Config material{L"Data\\Scripts\\description\\Materials\\Default\\Menu.cfg"};
+static Config* targets[Count + 4];
 static wchar_t profile[MAX_PATH];
 
 static bool fail(const char* why) {
@@ -107,6 +108,7 @@ static bool prepare(const wchar_t* root, const wchar_t* ini) {
     for (int i = 0; i < Count; ++i) targets[i+3] = &scripts[i];
     swprintf(profile, MAX_PATH, L"%lsCryoFix.user.cfg", root);
     for (auto f : targets) {
+        if (!f) continue;
         swprintf(f->full, MAX_PATH, L"%ls%ls", root, f->path);
         char hash[65]{};
         if (f->expected && (!fingerprint(f->full, hash) || strcmp(hash, f->expected))) {
@@ -169,6 +171,22 @@ static bool prepare(const wchar_t* root, const wchar_t* ini) {
     layout.weaponScale = option(L"ScaleViewmodel", 1) ? factor : 1;
     layout.ui = option(L"FixUI", 1) ? 1/factor : 1;
     ice::enabled = layout.ui < 1 && ice::prepare(root);
+    if (ice::enabled) {
+        swprintf(material.full,MAX_PATH,L"%ls%ls",root,material.path);
+        char digest[65]{};
+        if (fingerprint(material.full,digest) &&
+            !strcmp(digest,"906742d44c9fb4a998ec3613ce974688d459c46ebade72fd641e13fa2f5f4095") &&
+            material.read(material.full) &&
+            append(material,"%s\r\nshader CryoFix_Ice\r\n{\r\n   effect \"diffuse_simple.fx\"\r\n"
+                            "   targetblend_replace\r\n   temptextures\r\n"
+                            "   texture_diffusemap \"interface\\menu\\cryofix_ice.bmp\"\r\n}\r\n",material.source)) {
+            targets[Count+3] = &material;
+            layout.iceShader = true;
+        }
+    }
+#ifdef CRYOFIX_DX10
+    if (!safe) layout.liveSync = dx10::install(windowed,desktop.dmDisplayFrequency);
+#endif
     layout.movies = option(L"FitMovies", 1) != 0;
     char fov[24], view[24];
     snprintf(fov, sizeof fov, "%.5f", layout.camera);

@@ -1,6 +1,8 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <d3d9.h>
+#include <d3d10.h>
+#define CRYOFIX_DX10
 #include <limits.h>
 #if !__has_include(<new>)
 extern "C" void __cxa_pure_virtual() { abort(); }
@@ -43,6 +45,7 @@ void record(const char* message) {
 }
 
 
+#include "dx10.h"
 #include "audio.h"
 #include "runtime.h"
 #include "mouse.h"
@@ -152,7 +155,7 @@ BOOL CALLBACK initialize(PINIT_ONCE, PVOID, PVOID*) {
     wchar_t ini[MAX_PATH];
     swprintf(ini, MAX_PATH, L"%lsCryoFix.ini", folder);
     logging = GetPrivateProfileIntW(L"Diagnostics", L"EnableLogging", 1, ini) == 1;
-    record("CryoFix 0.6.2 x86");
+    record("CryoFix 0.6.3 x86");
     if (!bound) record("Runtime file overrides unavailable");
     char hash[65]{};
     bool known = fingerprint(exe, hash) && supported(hash);

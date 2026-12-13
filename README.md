@@ -2,7 +2,7 @@
 
 A Windows patch for **Cryostasis: Sleep of Reason** that adds modern resolutions, corrects widescreen framing and gives the menu and gameplay separate mouse settings.
 
-**v0.6.2** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
+**v0.6.3** · [Installation](#how-to-install) · [Features](#features) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Build](#building-from-source)
 
 ![CryoFix at 2560 × 720. The diary stays centered while snow fills the full 32:9 window.](docs/screenshots/menu-32x9-fixed.png)
 
@@ -55,7 +55,15 @@ SkipLogos=1
 
 - **`Borderless=1`** uses a borderless window at the desktop refresh rate. A smaller window opens at the top left. Set it to `0` for exclusive fullscreen.
 - **`SkipLogos=1`** skips the startup logos. Set it to `0` to play them.
-- Sizes below 800 × 600, larger than the desktop or unavailable in exclusive mode fall back to the desktop size. Shader Model 4 may ignore windowed mode.
+- Sizes below 800 × 600, larger than the desktop or unavailable in exclusive mode fall back to the desktop size.
+
+### Shader Model 4 (DirectX 10)
+
+CryoFix removes the original 60 Hz request. Borderless mode follows the desktop refresh rate. Exclusive mode requests the desktop rate at the selected resolution. Actual frame rates depend on the hardware, scene and driver settings.
+
+You can turn VSync on or off in **Options**. Apply it separately to avoid restarting the DirectX 10 renderer. Applying other video settings at the same time still triggers the game's renderer restart.
+
+The diary and generated ice use the same shader with the original Steam menu materials. With logging enabled, `CryoFix.log` reports the VSync state and a short sample of frame presentations per second.
 
 CryoFix computes the aspect ratio at startup. Keep both dimensions at zero to follow the desktop when switching monitors. Use `SafeMode=1` under `[Display]` for an 800 × 600 window with startup logos skipped and original widescreen scripts.
 

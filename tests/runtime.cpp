@@ -20,7 +20,7 @@ int main() {
     InitOnceExecuteOnce(&fileOnce, prepareFiles, nullptr, nullptr);
     recognized = ready = true;
     for (auto file : targets) {
-        if (!file->length) continue;
+        if (!file || !file->length) continue;
         char path[MAX_PATH];
         if (!WideCharToMultiByte(CP_ACP, 0, file->path, -1, path, MAX_PATH, nullptr, nullptr)) return 3;
         auto open = [&]() { return gameOpen(path, GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -43,9 +43,11 @@ int main() {
         if (!gameClose(a) || !gameClose(b) || activeReaders) return 7;
     }
     if (ice::enabled) {
-        const char* first = strstr(scripts[Menu].output,"cryofix_ice.bmp");
-        const char* second = first ? strstr(first+1,"cryofix_ice.bmp") : nullptr;
-        if (!second || strstr(second+1,"cryofix_ice.bmp")) return 8;
+        if (!strstr(material.output,"shader CryoFix_Ice") ||
+            !strstr(material.output,"cryofix_ice.bmp")) return 12;
+        const char* first = strstr(scripts[Menu].output,"CryoFix_Ice");
+        const char* second = first ? strstr(first+1,"CryoFix_Ice") : nullptr;
+        if (!second || strstr(second+1,"CryoFix_Ice")) return 8;
         HANDLE h = gameOpen("data\\textures\\interface\\menu\\cryofix_ice.dds",
                             GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         char magic[4];
@@ -63,6 +65,6 @@ int main() {
            !!strstr(video.output,"@p.hardware = 0"), !!strstr(video.output,"@p.fluids = 0"),
            !!strstr(video.output,"@r.diffusemap = 2"));
     printf("Menu: transformed=%d background=%d\n",int(scripts[Menu].length != 0),
-           !!strstr(scripts[Menu].output, "cryofix_ice.bmp"));
+           !!strstr(scripts[Menu].output, "CryoFix_Ice"));
     return 0;
 }

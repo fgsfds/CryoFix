@@ -27,7 +27,7 @@ static_assert(sizeof scripts / sizeof *scripts == Count);
 
 struct Layout {
     double aspect, ui, camera, weaponScale;
-    bool movies;
+    bool movies, liveSync, iceShader;
     int w, h;
 };
 
@@ -56,6 +56,18 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
         int base;
         if (sscanf(s, "r.fovweapon = %d", &base) == 1 && base > 0 && base < 180)
             return append(file, " r.fovweapon = %.5f\r\n", horizontal(base, l.weaponScale));
+    }
+    // Applying VSync alone must not destroy and recreate the DX10 device.
+    if (id == Options && number == 1047 && l.liveSync) {
+        if (!append(file, "   if (sys_shadermodel = 4)\r\n   {\r\n"
+                          "      if (_sys_vsync != sys_vsync)\r\n      {\r\n"
+                          "         push result\r\n         push sys_vsync\r\n"
+                          "         sys_vsync = _sys_vsync\r\n         call CheckSysSetEqual\r\n"
+                          "         pop sys_vsync\r\n         if (result = 0)\r\n         {\r\n"
+                          "            pop result\r\n            ax = _sys_vsync\r\n"
+                          "            set_value \"@r.vsync\"\r\n            sys_vsync = _sys_vsync\r\n"
+                          "            pop ax\r\n            return\r\n         }\r\n"
+                          "         pop result\r\n      }\r\n   }\r\n")) return false;
     }
     // Keep the configured ratio when opening the game's four-choice menu.
     if (id == Options && number == 290) {
@@ -121,6 +133,7 @@ static bool renderLine(Config& file, Script id, int number, const char* raw, con
                                   "   2drect.x = %.6f\r\n   2drect.w = %.6f\r\n"
                                   "   tx_mapping.x1 = %.6f\r\n   tx_mapping.x2 = %.6f\r\n"
                                   "   render_pic\r\n",
+                            l.iceShader ? "current_shader \"CryoFix_Ice\"" :
                             ice::enabled ? "simpletexture \"interface\\menu\\cryofix_ice.bmp\"" : "current_shader \"Background_Main\"",
                             right ? 1024-side : 0, side, right ? seam : edge, right ? edge : seam)) return false;
             }
