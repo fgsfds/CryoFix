@@ -1,11 +1,20 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <limits.h>
+#include <d3d9.h>
 #include <stdio.h>
 
 void record(const char*) {}
 #include "../raw.h"
 #include "../menu.h"
+
+#include "../latency.h"
+
+static_assert(latency::eligible(true, true, 1.f, 0x27f734));
+static_assert(!latency::eligible(false, true, 1.f, 0x27f734));
+static_assert(!latency::eligible(true, false, 1.f, 0x27f734));
+static_assert(!latency::eligible(true, true, 0.f, 0x27f734));
+static_assert(!latency::eligible(true, true, 1.f, 0));
 
 int main() {
     Motion motion;
